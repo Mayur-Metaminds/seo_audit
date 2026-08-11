@@ -10,7 +10,11 @@ const startAuditSchema = z.object({
   url: z.string().min(1, "URL is required"),
   /** Omit or 0 = unlimited (recommended on custom servers). */
   maxPages: z.number().min(0).optional(),
+  /** "sitemap" (default) follows links; "webflow" uses sitemap-only strict mode. */
   mode: z.enum(["sitemap", "webflow"]).optional().default("sitemap"),
+  selectedUrls: z.array(z.string()).optional(),
+  useLighthouse: z.boolean().optional(),
+  useGrammar: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -28,7 +32,6 @@ export async function POST(request: Request) {
     }
 
     const maxPages = resolveMaxPages(parsed.data.maxPages);
-    const mode = parsed.data.mode;
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
@@ -47,7 +50,10 @@ export async function POST(request: Request) {
               maxPages,
               includeSubdomains: false,
               followExternalLinks: false,
-              mode,
+              mode: parsed.data.mode,
+              selectedUrls: parsed.data.selectedUrls,
+              useLighthouse: parsed.data.useLighthouse,
+              useGrammar: parsed.data.useGrammar,
             },
             (progress) => send({ type: "progress", ...progress })
           );

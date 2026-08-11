@@ -152,6 +152,9 @@ export interface AuditConfig {
   includeSubdomains: boolean;
   followExternalLinks: boolean;
   mode?: "sitemap" | "webflow";
+  selectedUrls?: string[];
+  useLighthouse?: boolean;
+  useGrammar?: boolean;
 }
 
 export interface CrawledPage {
@@ -198,4 +201,7 @@ export interface StartAuditRequest {
   url: string;
   maxPages?: number;
   mode?: "sitemap" | "webflow";
+  selectedUrls?: string[];
+  useLighthouse?: boolean;
+  useGrammar?: boolean;
 }

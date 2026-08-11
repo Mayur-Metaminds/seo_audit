@@ -380,8 +380,8 @@ export function auditPerformanceProxy(page: CrawledPage): CheckResult[] {
   checks.push(
     makeResult(
       27,
-      ttfb > 1000 ? "fail" : ttfb > 600 ? "warn" : "pass",
-      ttfb > 1000 ? 0 : ttfb > 600 ? 3 : 5,
+      ttfb > 1800 ? "fail" : ttfb > 800 ? "warn" : "pass",
+      ttfb > 1800 ? 0 : ttfb > 800 ? 3 : 5,
       5,
       `TTFB ${ttfb}ms (crawl fetch)`,
       {
