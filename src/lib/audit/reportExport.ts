@@ -1,8 +1,24 @@
 import type { AuditReport } from "@/types/audit.types";
-import { CATEGORY_LABELS, FRAMEWORK_CHECKPOINTS, getGrade } from "@/data/framework";
+import { FRAMEWORK_CHECKPOINTS, getGrade, TOTAL_CHECKPOINTS } from "@/data/framework";
+import { renderCheckpointCatalogMarkdown } from "@/lib/audit/checkpointCatalog";
+import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
 import { formatBytes, formatMs } from "@/lib/utils/url";
 
-export function generateMarkdownReport(report: AuditReport): string {
+export type ReportExportVariant = "full" | "risk-focused";
+
+export function generateMarkdownReport(
+  report: AuditReport,
+  variant: ReportExportVariant = "full"
+): string {
+  const data = variant === "risk-focused" ? buildRiskFocusedReport(report) : report;
+  return renderMarkdownReport(data, variant);
+}
+
+export function generateRiskFocusedMarkdownReport(report: AuditReport): string {
+  return generateMarkdownReport(report, "risk-focused");
+}
+
+function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant): string {
   const percentage =
     typeof report.scorePercentage === "number"
       ? report.scorePercentage
@@ -16,11 +32,21 @@ export function generateMarkdownReport(report: AuditReport): string {
     critical: "Critical Issues (<50%)",
   }[getGrade(percentage)];
 
-  let md = `# SEO Audit Report\n\n`;
+  const title =
+    variant === "risk-focused" ? "# SEO Audit Report — Risk-Focused View" : "# SEO Audit Report";
+  const auditLabel =
+    variant === "risk-focused"
+      ? `Metaminds SEO Check — risk-focused view (${TOTAL_CHECKPOINTS}-check framework)`
+      : `Metaminds SEO Check (${TOTAL_CHECKPOINTS} checkpoints)`;
+
+  let md = `${title}\n\n`;
   md += `**URL:** ${report.url}\n`;
   md += `**Domain:** ${report.domain}\n`;
   md += `**Date:** ${new Date(report.completedAt || report.startedAt).toLocaleString()}\n`;
-  md += `**Audit:** Metaminds SEO Check (55 checkpoints)\n\n`;
+  md += `**Audit:** ${auditLabel}\n\n`;
+
+  md += renderCheckpointCatalogMarkdown();
+  md += `\n`;
 
   md += `## Executive Summary\n\n`;
   md += `**Overall Score:** ${report.overallScore} / ${report.maxScore} (${percentage}%) — **${gradeLabel}**\n\n`;
@@ -29,6 +55,7 @@ export function generateMarkdownReport(report: AuditReport): string {
   md += `| Warnings | ${report.summary.warnings} |\n`;
   md += `| Failed | ${report.summary.failed} |\n`;
   md += `| Manual Review | ${report.summary.manual} |\n`;
+  md += `| Checkpoints in framework | ${TOTAL_CHECKPOINTS} |\n`;
   md += `| Pages Audited | ${report.pagesAudited} |\n`;
   md += `| Total Pages Found | ${report.totalPagesFound} |\n`;
   md += `| Remaining (not audited) | ${(report.remainingUrls || []).length} |\n\n`;

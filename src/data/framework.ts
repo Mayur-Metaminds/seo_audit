@@ -1505,6 +1505,8 @@ INDEXNOW_KEY_LOCATION=https://yoursite.com/your-free-key.txt`,
   },
 ];
 
+export const TOTAL_CHECKPOINTS = FRAMEWORK_CHECKPOINTS.length;
+
 export function getCheckpoint(id: number): FrameworkCheckpoint | undefined {
   return FRAMEWORK_CHECKPOINTS.find((c) => c.id === id);
 }

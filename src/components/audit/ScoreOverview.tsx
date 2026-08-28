@@ -5,7 +5,7 @@ import type { AuditReport, CheckResult } from "@/types/audit.types";
 import { cn } from "@/lib/utils/cn";
 import { AlertTriangle, CheckCircle2, XCircle, Eye, Code2, ArrowDownRight } from "lucide-react";
 import { SolutionModal } from "./SolutionModal";
-import { getGrade } from "@/data/framework";
+import { getGrade, TOTAL_CHECKPOINTS } from "@/data/framework";
 
 const gradeConfig = {
   elite: { label: "Elite", color: "text-success", bg: "bg-success/10 border-success/30" },
@@ -30,6 +30,9 @@ export function ScoreOverview({ report }: { report: AuditReport }) {
     ...(report.siteChecks || []),
     ...(report.categoryScores ? report.categoryScores.flatMap((c) => c.checks) : []),
   ];
+
+  const checkpointsEvaluated =
+    report.summary.passed + report.summary.warnings + report.summary.failed + report.summary.manual;
 
   const handleViewSolution = (issueText: string) => {
     const match = issueText.match(/^#(\d+)/);
@@ -113,6 +116,12 @@ export function ScoreOverview({ report }: { report: AuditReport }) {
             <div>
               <span className="text-muted">Total discovered:</span>{" "}
               <span className="font-medium">{report.totalPagesFound}</span>
+            </div>
+            <div>
+              <span className="text-muted">Checkpoints evaluated:</span>{" "}
+              <span className="font-medium">
+                {checkpointsEvaluated} / {TOTAL_CHECKPOINTS}
+              </span>
             </div>
             <div>
               <span className="text-muted">Remaining:</span>{" "}

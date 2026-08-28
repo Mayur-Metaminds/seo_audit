@@ -1,7 +1,10 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
 import type { AuditReport } from "@/types/audit.types";
-import { FRAMEWORK_CHECKPOINTS, getGrade } from "@/data/framework";
+import { FRAMEWORK_CHECKPOINTS, getGrade, TOTAL_CHECKPOINTS } from "@/data/framework";
+import { getCheckpointCatalogRows } from "@/lib/audit/checkpointCatalog";
+import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
+import type { ReportExportVariant } from "@/lib/audit/reportExport";
 import { formatBytes, formatMs } from "@/lib/utils/url";
 
 const COLORS = {
@@ -27,7 +30,19 @@ function statusLabel(status: string): string {
   return { pass: "PASS", warn: "WARN", fail: "FAIL", na: "N/A", manual: "MANUAL" }[status] || status.toUpperCase();
 }
 
-export function generatePdfReport(report: AuditReport): Uint8Array {
+export function generatePdfReport(
+  report: AuditReport,
+  variant: ReportExportVariant = "full"
+): Uint8Array {
+  const data = variant === "risk-focused" ? buildRiskFocusedReport(report) : report;
+  return renderPdfReport(data, variant);
+}
+
+export function generateRiskFocusedPdfReport(report: AuditReport): Uint8Array {
+  return generatePdfReport(report, "risk-focused");
+}
+
+function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uint8Array {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -101,13 +116,24 @@ export function generatePdfReport(report: AuditReport): Uint8Array {
   doc.setFontSize(22);
   doc.setTextColor(...COLORS.white);
   doc.setFont("helvetica", "bold");
-  doc.text("SEO Audit Report", margin, 20);
+  const reportTitle =
+    variant === "risk-focused" ? "SEO Audit — Risk-Focused" : "SEO Audit Report";
+  const reportSubtitle =
+    variant === "risk-focused"
+      ? `Metaminds SEO Check — risk-focused (${TOTAL_CHECKPOINTS}-check framework)`
+      : `Metaminds SEO Check — ${TOTAL_CHECKPOINTS} checkpoints`;
+
+  doc.text(reportTitle, margin, 20);
 
   doc.setFontSize(10);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(180, 190, 200);
   doc.text(report.url, margin, 29);
-  doc.text(`${new Date(report.completedAt || report.startedAt).toLocaleDateString()} — Metaminds SEO Check`, margin, 37);
+  doc.text(
+    `${new Date(report.completedAt || report.startedAt).toLocaleDateString()} — ${reportSubtitle}`,
+    margin,
+    37
+  );
 
   // Score badge
   doc.setFillColor(...gradeColor);
@@ -120,6 +146,28 @@ export function generatePdfReport(report: AuditReport): Uint8Array {
   doc.text(gradeLabel, pageWidth - margin - 20, 33, { align: "center" });
 
   y = 58;
+
+  // ── Audit checklist ──
+  heading(`Audit Checklist (${TOTAL_CHECKPOINTS} checkpoints)`, 13);
+
+  autoTable(doc, {
+    startY: y,
+    margin: { left: margin, right: margin },
+    head: [["#", "Check", "Category", "Priority"]],
+    body: getCheckpointCatalogRows(),
+    theme: "striped",
+    headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 7, fontStyle: "bold", cellPadding: 1.2 },
+    bodyStyles: { fontSize: 6.5, textColor: COLORS.text, cellPadding: 1.1 },
+    alternateRowStyles: { fillColor: COLORS.lightGray },
+    columnStyles: {
+      0: { cellWidth: 8 },
+      1: { cellWidth: 72 },
+      2: { cellWidth: 38 },
+      3: { cellWidth: 16 },
+    },
+  });
+
+  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
 
   // ── Executive Summary ──
   heading("Executive Summary", 14);
@@ -135,6 +183,7 @@ export function generatePdfReport(report: AuditReport): Uint8Array {
       ["Warning Checks", String(report.summary.warnings)],
       ["Failed Checks", String(report.summary.failed)],
       ["Manual Review Checks", String(report.summary.manual)],
+      ["Checkpoints in Framework", String(TOTAL_CHECKPOINTS)],
       ["Pages Audited", String(report.pagesAudited)],
       ["Total Pages Discovered", String(report.totalPagesFound)],
     ],

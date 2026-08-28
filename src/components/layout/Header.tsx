@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SearchCheck } from "lucide-react";
+import { TOTAL_CHECKPOINTS } from "@/data/framework";
 
 export function Header() {
   return (
@@ -17,7 +18,7 @@ export function Header() {
           </div>
         </Link>
         <nav className="flex items-center gap-4 text-sm text-muted">
-          <span className="hidden md:inline">55-Point Technical SEO Audit</span>
+          <span className="hidden md:inline">{TOTAL_CHECKPOINTS}-Point Technical SEO Audit</span>
         </nav>
       </div>
     </header>

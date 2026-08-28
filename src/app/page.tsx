@@ -6,7 +6,7 @@ import { AuditForm, type AuditMode } from "@/components/audit/AuditForm";
 import { AuditProgress } from "@/components/audit/AuditProgress";
 import { saveReport } from "@/lib/audit/reportCache";
 import type { AuditProgressEvent } from "@/types/progress.types";
-import { FRAMEWORK_CHECKPOINTS, CATEGORY_LABELS } from "@/data/framework";
+import { FRAMEWORK_CHECKPOINTS, CATEGORY_LABELS, TOTAL_CHECKPOINTS, getTotalMaxScore } from "@/data/framework";
 import type { AuditReport } from "@/types/audit.types";
 import { Search, FileText, BarChart3, Shield, Zap } from "lucide-react";
 
@@ -18,7 +18,7 @@ const features = [
   },
   {
     icon: FileText,
-    title: "55-Point Audit",
+    title: `${TOTAL_CHECKPOINTS}-Point Audit`,
     description: "Full technical SEO and page speed checklist with crawlability, on-page, performance, and security checks.",
   },
   {
@@ -172,7 +172,7 @@ export default function HomePage() {
           Technical SEO Audit
         </h1>
         <p className="text-lg text-muted max-w-2xl mx-auto mb-10">
-          Enter any URL to run a comprehensive 55-point technical SEO and page speed audit.
+          Enter any URL to run a comprehensive {TOTAL_CHECKPOINTS}-point technical SEO and page speed audit.
           Get a detailed, developer-ready report with actionable fixes.
         </p>
         <div className="flex justify-center">
@@ -213,7 +213,7 @@ export default function HomePage() {
           })}
         </div>
         <p className="text-center text-xs text-muted mt-4">
-          {FRAMEWORK_CHECKPOINTS.length} total checkpoints · Max score 290 points
+          {TOTAL_CHECKPOINTS} total checkpoints · Max score {getTotalMaxScore()} points
         </p>
       </section>
     </div>

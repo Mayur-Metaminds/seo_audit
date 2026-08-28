@@ -10,9 +10,13 @@ import { PageReportTable } from "./PageReportTable";
 import { RemainingPagesList } from "./RemainingPagesList";
 import { GrammarSuggestionsPanel } from "./GrammarSuggestionsPanel";
 import { loadReport } from "@/lib/audit/reportCache";
-import { generateMarkdownReport } from "@/lib/audit/reportExport";
-import { generatePdfReport } from "@/lib/audit/reportPdf";
-import { Download, FileText, ArrowLeft, Loader2 } from "lucide-react";
+import {
+  generateMarkdownReport,
+  generateRiskFocusedMarkdownReport,
+  type ReportExportVariant,
+} from "@/lib/audit/reportExport";
+import { generatePdfReport, generateRiskFocusedPdfReport } from "@/lib/audit/reportPdf";
+import { Download, FileText, ArrowLeft, Loader2, AlertTriangle } from "lucide-react";
 
 interface AuditReportViewProps {
   auditId: string;
@@ -27,17 +31,29 @@ function triggerDownload(blob: Blob, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-async function downloadExport(report: AuditReport, format: "pdf" | "markdown") {
+type ExportFormat = "pdf" | "markdown";
+type ExportKey = `${ReportExportVariant}-${ExportFormat}`;
+
+async function downloadExport(
+  report: AuditReport,
+  variant: ReportExportVariant,
+  format: ExportFormat
+) {
   const dateStr = new Date().toISOString().slice(0, 10);
-  const base = `seo-audit-${report.domain}-${dateStr}`;
+  const suffix = variant === "risk-focused" ? "risk-focused" : "full";
+  const base = `seo-audit-${report.domain}-${suffix}-${dateStr}`;
 
   if (format === "markdown") {
-    const md = generateMarkdownReport(report);
+    const md =
+      variant === "risk-focused"
+        ? generateRiskFocusedMarkdownReport(report)
+        : generateMarkdownReport(report);
     triggerDownload(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${base}.md`);
     return;
   }
 
-  const pdf = generatePdfReport(report);
+  const pdf =
+    variant === "risk-focused" ? generateRiskFocusedPdfReport(report) : generatePdfReport(report);
   const bytes = new Uint8Array(pdf);
   triggerDownload(new Blob([bytes], { type: "application/pdf" }), `${base}.pdf`);
 }
@@ -45,7 +61,7 @@ async function downloadExport(report: AuditReport, format: "pdf" | "markdown") {
 export function AuditReportView({ auditId }: AuditReportViewProps) {
   const [report, setReport] = useState<AuditReport | null>(null);
   const [error, setError] = useState("");
-  const [exporting, setExporting] = useState<"pdf" | "markdown" | null>(null);
+  const [exporting, setExporting] = useState<ExportKey | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -66,12 +82,13 @@ export function AuditReportView({ auditId }: AuditReportViewProps) {
     };
   }, [auditId]);
 
-  async function handleExport(format: "pdf" | "markdown") {
+  async function handleExport(variant: ReportExportVariant, format: ExportFormat) {
     if (!report) return;
-    setExporting(format);
+    const key: ExportKey = `${variant}-${format}`;
+    setExporting(key);
     setError("");
     try {
-      await downloadExport(report, format);
+      await downloadExport(report, variant, format);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Export failed");
     } finally {
@@ -119,24 +136,58 @@ export function AuditReportView({ auditId }: AuditReportViewProps) {
           <h1 className="text-2xl font-bold tracking-tight">Audit Report</h1>
           <p className="text-muted mt-1 font-mono text-sm">{report.url}</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-2 sm:gap-3">
           <button
             type="button"
-            onClick={() => handleExport("pdf")}
+            onClick={() => handleExport("full", "pdf")}
             disabled={!!exporting}
             className="inline-flex items-center gap-2 rounded-lg bg-accent text-white px-4 py-2 text-sm font-medium hover:bg-accent-hover transition-colors disabled:opacity-50"
           >
-            {exporting === "pdf" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+            {exporting === "full-pdf" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
             Export PDF
           </button>
           <button
             type="button"
-            onClick={() => handleExport("markdown")}
+            onClick={() => handleExport("full", "markdown")}
             disabled={!!exporting}
             className="inline-flex items-center gap-2 rounded-lg border border-card-border bg-card px-4 py-2 text-sm font-medium hover:bg-card-border/30 transition-colors disabled:opacity-50"
           >
-            {exporting === "markdown" ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
+            {exporting === "full-markdown" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
             Markdown
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExport("risk-focused", "pdf")}
+            disabled={!!exporting}
+            className="inline-flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 text-warning px-4 py-2 text-sm font-medium hover:bg-warning/20 transition-colors disabled:opacity-50"
+          >
+            {exporting === "risk-focused-pdf" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <AlertTriangle className="h-4 w-4" />
+            )}
+            Risk PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExport("risk-focused", "markdown")}
+            disabled={!!exporting}
+            className="inline-flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 text-warning px-4 py-2 text-sm font-medium hover:bg-warning/20 transition-colors disabled:opacity-50"
+          >
+            {exporting === "risk-focused-markdown" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileText className="h-4 w-4" />
+            )}
+            Risk MD
           </button>
           <Link
             href="/"
