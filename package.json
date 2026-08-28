@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "playwright:install": "playwright install chromium"
   },
   "dependencies": {
     "cheerio": "^1.2.0",

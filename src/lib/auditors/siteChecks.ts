@@ -241,7 +241,7 @@ export function auditOrphanPages(crawl: CrawlResult, baseUrl: string): CheckResu
 
   const modeNote = crawl.sitemapOnly
     ? "sitemap-only crawl (nested sitemaps included)"
-    : "no sitemap — seed URL only";
+    : "no sitemap — link-graph crawl (raw HTML + CSR headless fallback when needed)";
 
   if (orphans.length > crawl.pages.length * 0.3 && orphans.length > 2) {
     return makeResult(3, "warn", 2, 5, `${orphans.length} sitemap URL(s) with no internal links from crawled pages`, {

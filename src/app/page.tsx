@@ -14,7 +14,7 @@ const features = [
   {
     icon: Search,
     title: "Full Site Crawl",
-    description: "Discovers pages via robots.txt + /sitemap.xml (Sitemap mode) or HTML link graph (Webflow mode), then audits each one.",
+    description: "Discovers pages via sitemap.xml when available, or internal link-graph fallback when missing — then audits each page including full AEO/GEO structure checks.",
   },
   {
     icon: FileText,

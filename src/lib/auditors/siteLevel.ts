@@ -2,6 +2,7 @@ import type { CheckResult } from "@/types/audit.types";
 import type { CrawlResult } from "@/lib/crawler/siteCrawler";
 import { getDomain, normalizeUrl } from "@/lib/utils/url";
 import { findHomepage } from "@/lib/crawler/siteCrawler";
+import { getHeadlessLaunchError, isHeadlessEnabled } from "@/lib/crawler/renderPage";
 
 function makeResult(
   checkpointId: number,
@@ -27,6 +28,37 @@ export function auditSiteLevel(crawl: CrawlResult, baseUrl: string): CheckResult
   const origin = new URL(baseUrl).origin;
   const { robots, sitemap } = crawl;
 
+  const challengePages = crawl.pages.filter(
+    (p) =>
+      (p.error && /blocked by|security checkpoint|403/i.test(p.error)) ||
+      (p.html && /vercel security checkpoint|failed to verify your browser/i.test(p.html.slice(0, 4000)))
+  );
+  const crawlBlockedByChallenge =
+    challengePages.length > 0 && crawl.allDiscoveredUrls.length <= 1;
+
+  // Headless required for CSR sites without sitemaps — surface install failures clearly
+  if (
+    isHeadlessEnabled() &&
+    getHeadlessLaunchError() &&
+    crawl.allDiscoveredUrls.length <= 1 &&
+    !sitemap.exists
+  ) {
+    checks.push(
+      makeResult(
+        2,
+        "fail",
+        0,
+        5,
+        "No sitemap, and headless Chromium failed — CSR pages cannot be link-discovered",
+        {
+          recommendation:
+            "Install Playwright browsers: pnpm exec playwright install chromium  — then restart the server and re-audit. CSR sites like Next.js SPAs need headless render to find nav links.",
+          evidence: [getHeadlessLaunchError() || "Chromium launch failed"],
+        }
+      )
+    );
+  }
+
   if (!robots.exists) {
     checks.push(makeResult(1, "fail", 0, 5, "robots.txt not found or invalid", {
       recommendation: "Create robots.txt with sitemap pointer at site root.",
@@ -51,14 +83,32 @@ export function auditSiteLevel(crawl: CrawlResult, baseUrl: string): CheckResult
   }
 
   if (!sitemap.exists) {
-    checks.push(makeResult(2, "fail", 0, 5, "XML sitemap not found — audit limited to seed URL only", {
-      recommendation:
-        "Publish /sitemap.xml (or point robots.txt Sitemap: at your index) listing indexable URLs. Nested child sitemaps are followed only when referenced inside parent XML — never guessed. Crawl will not invent pages from links.",
-      evidence: sitemap.errors.slice(0, 3),
-    }));
+    checks.push(
+      makeResult(
+        2,
+        "fail",
+        0,
+        5,
+        crawlBlockedByChallenge
+          ? "No sitemap, and crawl blocked by bot/WAF — only the seed URL was reachable"
+          : "XML sitemap not found — falling back to link-graph crawl of all reachable pages",
+        {
+          recommendation: crawlBlockedByChallenge
+            ? "Publish a public /sitemap.xml and/or allowlist the auditor IP (Vercel Security Checkpoint is blocking link discovery). Re-run after the real HTML is reachable."
+            : "Publish /sitemap.xml (or point robots.txt Sitemap: at your index) listing indexable URLs. Nested child sitemaps are followed when referenced inside parent XML. Until then, this audit discovers pages by following internal links from the seed URL.",
+          evidence: [
+            ...sitemap.errors.slice(0, 3),
+            ...challengePages.slice(0, 2).map((p) => p.error || `${p.url} → HTTP ${p.statusCode}`),
+            `Discovered via links: ${crawl.allDiscoveredUrls.length} URL(s)`,
+            `Audited: ${crawl.pages.length} page(s)`,
+          ],
+        }
+      )
+    );
   } else if (sitemap.urlCount === 0) {
-    checks.push(makeResult(2, "fail", 1, 5, "Sitemap exists but contains no URLs", {
-      evidence: [sitemap.url],
+    checks.push(makeResult(2, "fail", 1, 5, "Sitemap exists but contains no URLs — using link-graph crawl instead", {
+      evidence: [sitemap.url, `Discovered via links: ${crawl.allDiscoveredUrls.length} URL(s)`],
+      recommendation: "Populate the sitemap with indexable URLs, or keep relying on link discovery until fixed.",
     }));
   } else if (sitemap.urlCount > 50000) {
     checks.push(makeResult(2, "warn", 3, 5, `Sitemap has ${sitemap.urlCount} URLs (should split >50k)`, {

@@ -127,6 +127,15 @@ export interface AuditReport {
   /** Advisory writing/grammar tips — never included in score. */
   grammarSuggestions?: GrammarPageSuggestions[];
   grammarError?: string;
+  /** GEO / AEO readiness 0–100 (citability, structure, multimodal, recency). */
+  geoReadinessScore?: number;
+  /** Optional drift comparison when a baseline exists for the seed URL. */
+  driftSummary?: {
+    baselineAt: string;
+    findingCount: number;
+    critical: number;
+    high: number;
+  };
   error?: string;
 }
 

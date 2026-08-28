@@ -25,8 +25,11 @@ import {
 } from "@/lib/utils/html";
 import { getDomain, isSameDomain, resolveUrl, urlsEquivalent } from "@/lib/utils/url";
 import { enrichWithExplainer } from "@/data/checkpointExplainers";
+import { auditRendering } from "./auditRendering";
+import { isBotChallengeHtml, botChallengeLabel } from "@/lib/crawler/botChallenge";
 
 export { auditPerformance } from "@/lib/performance/auditPerformance";
+export { auditRendering } from "./auditRendering";
 
 function makeResult(
   checkpointId: number,
@@ -170,15 +173,32 @@ export function auditPage(page: CrawledPage, baseUrl: string): CheckResult[] {
       })
     );
   } else if (page.statusCode >= 400) {
+    const challenge = isBotChallengeHtml(page.html || "");
+    const label = challenge ? botChallengeLabel(page.html || "") : null;
     checks.push(
-      makeResult(6, "fail", 0, 5, `Client error: HTTP ${page.statusCode}`, {
-        scope: "page",
-        evidence: [`${url} → ${page.statusCode}`],
-        issueCode: `// Page returned HTTP ${page.statusCode}\n// ${url}`,
-        solutionCode: `// Return HTTP 200 for live pages, or 301 to the correct permanent URL.\n// Do not leave soft-404 / error pages indexable without noindex.`,
-        recommendation: "Fix 4xx pages: redirect, restore content, or exclude from sitemap/indexing.",
-        affectedUrls: [url],
-      })
+      makeResult(
+        6,
+        "fail",
+        0,
+        5,
+        label
+          ? `Blocked by ${label} (HTTP ${page.statusCode}) — auditor cannot read the real page`
+          : `Client error: HTTP ${page.statusCode}`,
+        {
+          scope: "page",
+          evidence: [`${url} → ${page.statusCode}`, ...(page.error ? [page.error] : [])],
+          issueCode: label
+            ? `// ${label} interstitial returned instead of the page\n// ${url}`
+            : `// Page returned HTTP ${page.statusCode}\n// ${url}`,
+          solutionCode: label
+            ? `// Publish a public sitemap, allowlist the auditor IP, or disable bot challenge for SEO crawlers.\n// Until the real HTML is reachable, on-page SEO checks are unreliable.`
+            : `// Return HTTP 200 for live pages, or 301 to the correct permanent URL.\n// Do not leave soft-404 / error pages indexable without noindex.`,
+          recommendation: label
+            ? "Bot/WAF is blocking this audit. Multi-page crawl and on-page checks need a 200 HTML response (sitemap helps when link discovery is blocked)."
+            : "Fix 4xx pages: redirect, restore content, or exclude from sitemap/indexing.",
+          affectedUrls: [url],
+        }
+      )
     );
   } else {
     checks.push(makeResult(6, "pass", 5, 5, `HTTP ${page.statusCode}`, { scope: "page" }));
@@ -606,68 +626,8 @@ export function auditPage(page: CrawledPage, baseUrl: string): CheckResult[] {
     checks.push(makeResult(20, "pass", 5, 5, "Viewport meta tag present", { scope: "page" }));
   }
 
-  // #22 JS rendering — compare raw HTML vs headless DOM when available
-  const rawHtml = page.rawHtml;
-  const rawHasMain = rawHtml ? hasMainContent(parseHtml(rawHtml)) : hasMainContent($);
-  const renderedHasMain = page.rendered ? hasMainContent($) : rawHasMain;
-  const rawH1Count = rawHtml ? getH1Elements(parseHtml(rawHtml)).length : getH1Elements($).length;
-  const renderedH1Count = getH1Elements($).length;
-
-  if (!rawHasMain && renderedHasMain) {
-    checks.push(
-      makeResult(22, "fail", 0, 5, "Critical content only appears after JavaScript render", {
-        scope: "page",
-        confidence: page.rendered ? "measured" : "medium",
-        evidence: [
-          page.rendered ? "Compared raw HTTP HTML vs Chromium DOM" : "Based on fetched HTML body text",
-          `Raw HTML main content: missing · Rendered DOM: present`,
-          `H1 count raw/rendered: ${rawH1Count}/${renderedH1Count}`,
-        ],
-        recommendation: "SSR/SSG the H1 and primary article text so crawlers see content without relying on JS execution timing.",
-        issueCode: "<!-- Initial HTML lacks main/article text; content injected client-side -->",
-        solutionCode: `<!-- Ship H1 + primary copy in the first HTML response (SSR/SSG/prerender) -->
-<main>
-  <h1>${titleFallback}</h1>
-  <article>…primary content…</article>
-</main>
-// Stack-agnostic: ensure crawlers see main content without waiting for client JS`,
-        affectedUrls: [url],
-        isGenuineSeoIssue: true,
-      })
-    );
-  } else if (!rawHasMain && !renderedHasMain) {
-    checks.push(
-      makeResult(22, "fail", 0, 5, "Critical content missing even after render", {
-        scope: "page",
-        confidence: page.rendered ? "measured" : "medium",
-        evidence: ["No substantial main/article/H1/paragraph text detected"],
-        recommendation: "Ensure H1 and main content are in the HTML response (SSR/SSG).",
-        affectedUrls: [url],
-        isGenuineSeoIssue: true,
-      })
-    );
-  } else if (page.rendered && rawH1Count === 0 && renderedH1Count > 0) {
-    checks.push(
-      makeResult(22, "warn", 3, 5, "H1 injected by client JS (present after render only)", {
-        scope: "page",
-        confidence: "measured",
-        evidence: [`Raw H1s: 0 · Rendered H1s: ${renderedH1Count}`, `Render time: ${page.renderMs ?? "?"}ms`],
-        recommendation: "Include the H1 in the server HTML for faster, more reliable indexing.",
-        affectedUrls: [url],
-        isGenuineSeoIssue: true,
-      })
-    );
-  } else {
-    checks.push(
-      makeResult(22, "pass", 5, 5, page.rendered ? "Main content in HTML (verified with headless render)" : "Main content present in HTML", {
-        scope: "page",
-        confidence: page.rendered ? "measured" : "medium",
-        evidence: page.rendered
-          ? [`Chromium render OK (${page.renderMs ?? "?"}ms)`, `H1s raw/rendered: ${rawH1Count}/${renderedH1Count}`]
-          : ["Evaluated from HTTP response HTML"],
-      })
-    );
-  }
+  // #22 / #89 / #90 — CSR vs SSR / SSG rendering analysis
+  checks.push(...auditRendering(page));
 
   // #18 URL structure
   if (hasBreadcrumbs($)) {

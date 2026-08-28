@@ -52,7 +52,7 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
                 {mode === "sitemap" && <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />}
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Strict XML sitemap discovery. Best for Next.js & Fullstack apps with sitemaps.
+                Strict XML sitemap discovery when available. If sitemap is missing, automatically follows internal links to audit all reachable pages.
               </p>
             </div>
             <div className="mt-3 flex items-center gap-1.5 text-[10px] font-medium text-accent">
@@ -127,13 +127,13 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
         {/* Helper Note */}
         <p className="mt-2.5 text-xs text-muted">
           {mode === "sitemap"
-            ? "⚡ Discovers and checks all URLs listed in your website's sitemap.xml file."
+            ? "⚡ Uses sitemap.xml when present; if missing, follows internal links to audit all reachable pages. Includes full AEO/GEO content-structure checks."
             : "🔍 Discovers and checks all reachable pages by following internal links across your site."}
         </p>
 
         {url.toLowerCase().includes("webflow.io") && mode === "sitemap" && (
           <div className="mt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
-            <span>💡 Webflow staging sites (`.webflow.io`) do not publish an XML sitemap. Switch to <strong>Webflow & General Web</strong> mode to crawl all pages.</span>
+            <span>💡 Webflow staging (`.webflow.io`) usually has no sitemap — Sitemap mode will auto-fallback to link crawling. Webflow mode also works.</span>
             <button
               type="button"
               onClick={() => setMode("webflow")}

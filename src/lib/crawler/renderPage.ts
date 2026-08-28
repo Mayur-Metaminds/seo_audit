@@ -24,18 +24,52 @@ export function getRenderConcurrency(): number {
 }
 
 let browserPromise: Promise<import("playwright").Browser | null> | null = null;
+let lastBrowserError: string | null = null;
+
+/** Last Playwright launch error (if any) — useful for crawl diagnostics. */
+export function getHeadlessLaunchError(): string | null {
+  return lastBrowserError;
+}
+
+async function launchChromium(): Promise<import("playwright").Browser> {
+  const { chromium } = await import("playwright");
+  const args = ["--disable-dev-shm-usage", "--no-sandbox", "--disable-blink-features=AutomationControlled"];
+
+  // 1) Bundled Chromium / headless shell
+  try {
+    return await chromium.launch({ headless: true, args });
+  } catch (bundledErr) {
+    lastBrowserError = bundledErr instanceof Error ? bundledErr.message : String(bundledErr);
+    console.warn("[renderPage] Bundled Chromium launch failed, trying system Chrome…", lastBrowserError);
+  }
+
+  // 2) System Google Chrome
+  try {
+    return await chromium.launch({ channel: "chrome", headless: true, args });
+  } catch (chromeErr) {
+    lastBrowserError = chromeErr instanceof Error ? chromeErr.message : String(chromeErr);
+    console.warn("[renderPage] Chrome channel failed, trying Edge…", lastBrowserError);
+  }
+
+  // 3) System Microsoft Edge
+  return await chromium.launch({ channel: "msedge", headless: true, args });
+}
 
 async function getBrowser(): Promise<import("playwright").Browser | null> {
   if (!browserPromise) {
     browserPromise = (async () => {
       try {
-        const { chromium } = await import("playwright");
-        return await chromium.launch({
-          headless: true,
-          args: ["--disable-dev-shm-usage", "--no-sandbox"],
-        });
+        const browser = await launchChromium();
+        lastBrowserError = null;
+        return browser;
       } catch (err) {
-        console.warn("[renderPage] Playwright unavailable:", err instanceof Error ? err.message : err);
+        lastBrowserError = err instanceof Error ? err.message : String(err);
+        console.warn(
+          "[renderPage] Playwright unavailable — run: pnpm exec playwright install chromium\n",
+          lastBrowserError
+        );
+        // Allow a later retry after the user installs browsers
+        browserPromise = null;
         return null;
       }
     })();
@@ -76,7 +110,7 @@ export async function renderPageHtml(url: string, timeoutMs = 25000): Promise<Re
   try {
     context = await browser.newContext({
       userAgent:
-        "Mozilla/5.0 (compatible; MetamindsSEOCheck; +https://metaminds.studio) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
       javaScriptEnabled: true,
       ignoreHTTPSErrors: true,
       viewport: { width: 1365, height: 900 },
@@ -87,7 +121,52 @@ export async function renderPageHtml(url: string, timeoutMs = 25000): Promise<Re
     const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
     // Allow hydration / late content without waiting forever
     await page.waitForLoadState("networkidle", { timeout: Math.min(8000, timeoutMs) }).catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 500));
+
+    await page
+      .waitForFunction(
+        () => {
+          const anchors = Array.from(document.querySelectorAll("a[href]")) as HTMLAnchorElement[];
+          const useful = anchors.filter((a) => {
+            const h = a.getAttribute("href") || "";
+            return (h.startsWith("/") || /^https?:/i.test(h)) && h !== "/" && !h.includes("/_next");
+          });
+          return useful.length >= 3;
+        },
+        { timeout: Math.min(12000, timeoutMs) }
+      )
+      .catch(() => undefined);
+
+    // Extra settle time — some SPAs mount nav after first paint / text
+    await new Promise((r) => setTimeout(r, 1500));
+
+    // Auto-dismiss common cookie consent banners so content checks aren't blocked
+    await page
+      .evaluate(() => {
+        const patterns =
+          /^(accept|agree|allow|consent|got it|ok|i agree|accept all|allow all|accept cookies|agree and continue)$/i;
+        const candidates = Array.from(
+          document.querySelectorAll("button, [role='button'], a, input[type='button'], input[type='submit']")
+        );
+        for (const el of candidates) {
+          const text = (el.textContent || (el as HTMLInputElement).value || "").trim();
+          if (text && patterns.test(text) && text.length < 48) {
+            (el as HTMLElement).click();
+            break;
+          }
+        }
+        // Common CMP ids
+        for (const sel of [
+          "#onetrust-accept-btn-handler",
+          ".cc-btn.cc-dismiss",
+          "#accept-cookie",
+          "[data-testid='cookie-accept']",
+          ".js-cookie-accept",
+        ]) {
+          const btn = document.querySelector(sel);
+          if (btn) (btn as HTMLElement).click();
+        }
+      })
+      .catch(() => undefined);
 
     const html = await page.content();
     const status = response?.status() || 0;

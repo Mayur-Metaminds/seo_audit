@@ -75,10 +75,10 @@ export const CHECKPOINT_EXPLAINERS: Record<number, CheckpointExplainer> = {
   },
   22: {
     whyItMatters:
-      "Googlebot renders JavaScript, but critical content in the initial HTML is more reliably discovered, indexed faster, and safer under crawl budget constraints.",
+      "CSR-only pages hide H1/main copy until JavaScript runs. Google can render JS, but indexing is slower/less reliable; most AI crawlers do not execute JS at all.",
     seoImpact: "critical",
-    rankingEffect: "CSR-only content can be delayed/missed; SSR/SSG is the reliable pattern for SEO-critical text.",
-    howToVerify: "Compare raw fetch HTML vs headless-rendered DOM for H1/main text. Use URL Inspection in GSC.",
+    rankingEffect: "CSR-only content can be delayed or missed; SSR/SSG is the reliable pattern for SEO-critical text and AI citability.",
+    howToVerify: "Compare View Source (raw HTML) vs headless Chromium DOM for H1/main word counts. Look for empty #root/#__next shells.",
   },
   27: {
     whyItMatters:
@@ -134,6 +134,160 @@ export const CHECKPOINT_EXPLAINERS: Record<number, CheckpointExplainer> = {
     seoImpact: "medium",
     rankingEffect: "HTTPS is required for modern SEO; most other headers are security best practice.",
     howToVerify: "securityheaders.com or response header inspection.",
+  },
+  56: {
+    whyItMatters:
+      "AI Overviews and answer engines cite self-contained passages (~134–167 words) with specific facts. Vague walls of text rarely get selected.",
+    seoImpact: "high",
+    rankingEffect: "Indirect via AI citation selection — not a classic ranking factor, but drives AI-referred traffic.",
+    howToVerify: "Read key sections aloud: can each stand alone as an answer with a stat or definition?",
+  },
+  57: {
+    whyItMatters:
+      "GPTBot, ClaudeBot, PerplexityBot and peers discover content for AI search. Blocking them removes you from those surfaces.",
+    seoImpact: "high",
+    rankingEffect: "Does not affect classic Google ranking; directly affects AI search visibility.",
+    howToVerify: "Inspect robots.txt User-agent blocks for GPTBot / ClaudeBot / PerplexityBot / OAI-SearchBot.",
+  },
+  58: {
+    whyItMatters:
+      "Deprecated schema types (e.g. HowTo rich results retired) waste effort and can confuse parsers without producing rich results.",
+    seoImpact: "medium",
+    rankingEffect: "Indirect — invalid/retired types rarely help and may be ignored.",
+    howToVerify: "Rich Results Test + compare @type against Google's current rich-result gallery.",
+  },
+  59: {
+    whyItMatters:
+      "Rich results require required properties per type. Incomplete Product/Article/LocalBusiness markup fails eligibility.",
+    seoImpact: "high",
+    rankingEffect: "Indirect via rich-result eligibility and CTR — not a direct ranking boost.",
+    howToVerify: "Google Rich Results Test / Schema Markup Validator.",
+  },
+  60: {
+    whyItMatters:
+      "Readable prose improves UX and makes passages easier for AI systems to extract as answers.",
+    seoImpact: "medium",
+    rankingEffect: "Indirect quality/UX signal; not a direct ranking formula input.",
+    howToVerify: "Flesch-Kincaid ease ≥60 for general audiences; shorten sentences if lower.",
+  },
+  62: {
+    whyItMatters:
+      "Google's scaled unoriginal content systems target generic AI filler. Stock LLM phrases are a quality risk signal.",
+    seoImpact: "high",
+    rankingEffect: "Can contribute to helpful-content / spam classifications when patterns are sitewide.",
+    howToVerify: "Editorial review for generic phrases; replace with original data and experience.",
+  },
+  64: {
+    whyItMatters:
+      "AI citation studies show content updated within ~3 months is far more likely to be cited than stale pages.",
+    seoImpact: "high",
+    rankingEffect: "Indirect for AI surfaces; freshness also helps classic news/query-sensitive rankings.",
+    howToVerify: "Check dateModified in JSON-LD and visible <time> stamps.",
+  },
+  67: {
+    whyItMatters:
+      "Inconsistent NAP across site/schema/GBP confuses local ranking systems and citation matching.",
+    seoImpact: "critical",
+    rankingEffect: "Direct local-pack relevance signal when NAP matches trusted citations.",
+    howToVerify: "Compare visible phone/address to LocalBusiness schema and GBP.",
+  },
+  71: {
+    whyItMatters:
+      "Non-reciprocal hreflang causes Google to ignore annotations, leaving the wrong locale in SERPs.",
+    seoImpact: "critical",
+    rankingEffect: "Direct international targeting — broken hreflang is ignored.",
+    howToVerify: "Crawl all alternates; each page must list all variants including itself + x-default.",
+  },
+  74: {
+    whyItMatters:
+      "CrUX field CWV is what Google uses for page-experience ranking when enough traffic exists. Lab data diagnoses; field data decides.",
+    seoImpact: "critical",
+    rankingEffect: "Direct page-experience input when CrUX data is present.",
+    howToVerify: "PSI Field Data section; Search Console Core Web Vitals report.",
+  },
+  77: {
+    whyItMatters:
+      "Google's site reputation abuse policy targets third-party/parasite content that hijacks a host domain's trust.",
+    seoImpact: "critical",
+    rankingEffect: "Can trigger manual or automated actions removing ranking benefit.",
+    howToVerify: "Review thin commercial clusters, topical inconsistency, and domain history on acquisitions.",
+  },
+  80: {
+    whyItMatters:
+      "SEO drift detection catches unintended regressions in titles, canonicals, robots, schema, and CWV after deploys.",
+    seoImpact: "high",
+    rankingEffect: "Indirect — prevents self-inflicted ranking losses from shipping bugs.",
+    howToVerify: "Compare baseline snapshots via /api/drift before and after releases.",
+  },
+  81: {
+    whyItMatters:
+      "Common Crawl presence indicates the domain is part of the public web graph used by many research and AI systems.",
+    seoImpact: "medium",
+    rankingEffect: "Indirect authority/discoverability signal — not a Google ranking factor by itself.",
+    howToVerify: "Query index.commoncrawl.org CDX for domain/* hits.",
+  },
+  82: {
+    whyItMatters:
+      "Brand mentions and entity pages (Wikipedia/Wikidata) correlate strongly with AI citation visibility.",
+    seoImpact: "high",
+    rankingEffect: "Indirect for classic SEO; stronger correlation for AI Overview / ChatGPT citations.",
+    howToVerify: "Wikipedia/Wikidata search for brand; Organization schema sameAs links.",
+  },
+  83: {
+    whyItMatters:
+      "Wayback history reveals domain age and topical consistency — useful for expired-domain / parasite risk.",
+    seoImpact: "medium",
+    rankingEffect: "Indirect trust/heritage context; sudden topical pivots on aged domains are a risk flag.",
+    howToVerify: "web.archive.org CDX first/last snapshots for the domain.",
+  },
+  84: {
+    whyItMatters:
+      "IndexNow notifies Bing/Yandex (and peers) of URL changes quickly. Google does not use IndexNow.",
+    seoImpact: "low",
+    rankingEffect: "Faster discovery on participating engines only — not a Google ranking lever.",
+    howToVerify: "Confirm /<key>.txt returns the key; optional POST to api.indexnow.org.",
+  },
+  85: {
+    whyItMatters:
+      "Desktop/mobile screenshots provide visual proof of above-the-fold UX issues (interstitials, layout).",
+    seoImpact: "low",
+    rankingEffect: "Evidence aid for page-experience debugging — not a direct ranking metric.",
+    howToVerify: "Inspect .data/screenshots captures from the audit run.",
+  },
+  86: {
+    whyItMatters:
+      "AI Overviews extract answers from well-structured pages: clean headings, short paragraphs, lists, and FAQ blocks.",
+    seoImpact: "high",
+    rankingEffect: "Indirect via AI citation selection and extractability — not a classic ranking factor alone.",
+    howToVerify: "Outline H1→H2→H3; check paragraph length, lists/tables, and FAQ section presence.",
+  },
+  87: {
+    whyItMatters:
+      "About 44% of AI citations come from the first 30% of a page. Buried answers get skipped.",
+    seoImpact: "high",
+    rankingEffect: "Strongly affects AI Overview / answer-engine citation likelihood.",
+    howToVerify: "Read the first 40–60 words after the H1 — is there a complete, quotable answer?",
+  },
+  88: {
+    whyItMatters:
+      "Multimodal pages are selected more often by AI systems; many AI crawlers do not run JavaScript.",
+    seoImpact: "high",
+    rankingEffect: "Indirect for classic SEO; material for AI visibility when answers are SSR'd with supporting media.",
+    howToVerify: "View source for answer text; confirm images/tables/video near key sections.",
+  },
+  89: {
+    whyItMatters:
+      "Title, meta description, and canonical in client-only head updates may never be seen by crawlers that skip or defer JS.",
+    seoImpact: "critical",
+    rankingEffect: "Direct impact on snippets, canonical consolidation, and discovery when head tags are CSR-only.",
+    howToVerify: "View Source — confirm <title>, meta description, and rel=canonical exist before any JS runs.",
+  },
+  90: {
+    whyItMatters:
+      "JSON-LD injected only after hydration is invisible to many AI crawlers and can fail Rich Results checks that read the first HTML.",
+    seoImpact: "high",
+    rankingEffect: "Indirect via rich results / AI extractability — schema must be in the initial HTML.",
+    howToVerify: "View Source for application/ld+json; compare to post-JS DOM.",
   },
 };
 

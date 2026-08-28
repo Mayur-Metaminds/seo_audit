@@ -1,7 +1,8 @@
 import type { CrawledPage } from "@/types/audit.types";
 
+/** Browser-like UA — bot-branded UAs get 403 on many Vercel/WAF sites (e.g. workhall.com). */
 export const USER_AGENT =
-  "Mozilla/5.0 (compatible; MetamindsSEOCheck; +https://metaminds.studio)";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
 const FETCH_TIMEOUT = 15000;
 
@@ -47,7 +48,10 @@ export async function fetchWithRedirects(
         headers: {
           "User-Agent": USER_AGENT,
           Accept: accept,
+          "Accept-Language": "en-US,en;q=0.9",
           "Accept-Encoding": "gzip, deflate, br",
+          "Cache-Control": "no-cache",
+          "Upgrade-Insecure-Requests": "1",
         },
       });
 

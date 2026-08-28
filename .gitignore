@@ -37,6 +37,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# local drift baselines / audit cache
+.data/
+
 # skills
 claude-seo/
 SEO_COMPARISON_REPORT.md

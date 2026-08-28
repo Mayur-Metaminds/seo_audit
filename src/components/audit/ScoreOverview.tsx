@@ -73,6 +73,28 @@ export function ScoreOverview({ report }: { report: AuditReport }) {
           <p className="text-[11px] text-muted mt-1.5 leading-snug">
             Elite 90+ · Good 70–89 · Needs work 50–69 · Critical &lt;50
           </p>
+          {typeof report.geoReadinessScore === "number" && report.geoReadinessScore > 0 && (
+            <div className="mt-4 pt-4 border-t border-card-border/60">
+              <p className="text-xs text-muted mb-1">GEO / AEO Readiness</p>
+              <div className="flex items-baseline gap-2">
+                <span className="text-2xl font-semibold tabular-nums text-sky-400">{report.geoReadinessScore}</span>
+                <span className="text-muted text-sm">/ 100</span>
+              </div>
+              <p className="text-[11px] text-muted mt-1">Citability · structure · multimodal · recency</p>
+            </div>
+          )}
+          {report.driftSummary && (
+            <div className="mt-3 text-[11px] text-muted">
+              Drift vs {new Date(report.driftSummary.baselineAt).toLocaleDateString()}:{" "}
+              {report.driftSummary.findingCount === 0
+                ? "no changes"
+                : `${report.driftSummary.findingCount} change(s)${
+                    report.driftSummary.critical
+                      ? ` · ${report.driftSummary.critical} critical`
+                      : ""
+                  }`}
+            </div>
+          )}
         </div>
 
         <div className="rounded-2xl border border-card-border bg-card p-6 lg:col-span-2">

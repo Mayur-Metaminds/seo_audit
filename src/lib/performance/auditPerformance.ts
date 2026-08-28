@@ -266,6 +266,41 @@ export function auditPerformanceFromLab(page: CrawledPage, lab: LabMetrics): Che
     )
   );
 
+  // #74 CrUX field data availability (ranking-relevant CWV source)
+  const hasField =
+    lab.field.lcpMs != null || lab.field.cls != null || lab.field.inpMs != null || lab.field.fcpMs != null;
+  if (hasField) {
+    const fieldBits = [
+      lab.field.lcpMs != null ? `LCP p75 ${fmtMs(lab.field.lcpMs)}` : null,
+      lab.field.inpMs != null ? `INP p75 ${fmtMs(lab.field.inpMs)}` : null,
+      lab.field.cls != null ? `CLS p75 ${lab.field.cls.toFixed(3)}` : null,
+    ].filter(Boolean);
+    checks.push(
+      makeResult(74, "pass", 5, 5, `CrUX field data available (${fieldBits.join(" · ")})`, {
+        scope: "page",
+        confidence: "measured",
+        evidence: [
+          "Chrome UX Report field metrics are what Google uses for page-experience ranking when available",
+          ...fieldBits.map(String),
+        ],
+        affectedUrls: [url],
+      })
+    );
+  } else {
+    checks.push(
+      makeResult(74, "warn", 3, 5, "No CrUX field data for this URL/origin — lab-only CWV", {
+        scope: "page",
+        confidence: "measured",
+        evidence: [
+          "Insufficient real-user traffic sample in CrUX for this URL or origin",
+          "Lab Lighthouse metrics still useful for diagnosis",
+        ],
+        recommendation: "Grow traffic or check origin-level CrUX in PSI / Search Console CWV report.",
+        affectedUrls: [url],
+      })
+    );
+  }
+
   return checks;
 }
 
@@ -493,6 +528,17 @@ export function auditPerformanceProxy(page: CrawledPage): CheckResult[] {
       recommendation: proxyRec,
       isGenuineSeoIssue: false,
       suggestion: "https://developers.google.com/speed/docs/insights/v5/get-started",
+    })
+  );
+
+  checks.push(
+    makeResult(74, "manual", 0, 5, "CrUX field data unavailable without PageSpeed Insights", {
+      scope: "page",
+      confidence: "low",
+      evidence: [proxyNote],
+      recommendation: proxyRec,
+      affectedUrls: [url],
+      isGenuineSeoIssue: false,
     })
   );
 

@@ -1,7 +1,7 @@
 import type { AuditConfig, AuditReport, CrawledPage } from "@/types/audit.types";
 import type { AuditProgressEvent, ProgressCallback } from "@/types/progress.types";
-import { crawlSite, crawlWebflowSite, checkSensitiveFiles, check404Page, findHomepage } from "@/lib/crawler/siteCrawler";
-import { enrichPagesWithRender, closeRenderBrowser, isHeadlessEnabled } from "@/lib/crawler/renderPage";
+import { crawlSite, crawlWebflowSite, checkSensitiveFiles, check404Page, findHomepage, expandCrawlFromRenderedPages } from "@/lib/crawler/siteCrawler";
+import { enrichPagesWithRender, closeRenderBrowser, isHeadlessEnabled, getHeadlessLaunchError } from "@/lib/crawler/renderPage";
 import { auditPage, auditPerformance, auditAssets, auditSecurity, auditEeat } from "@/lib/auditors";
 import {
   auditBrokenLinks,
@@ -13,6 +13,23 @@ import {
   auditOrphanPages,
 } from "@/lib/auditors/siteChecks";
 import { auditSiteLevel } from "@/lib/auditors/siteLevel";
+import { auditGeoPage, aggregateGeoReadiness } from "@/lib/auditors/auditGeo";
+import { auditAiCrawlers, fetchLlmsTxt, detectRsl } from "@/lib/auditors/auditAiCrawlers";
+import { auditSchemaDeep } from "@/lib/auditors/auditSchemaDeep";
+import { auditContentQuality } from "@/lib/auditors/auditContentQuality";
+import { auditLocalSeo } from "@/lib/auditors/auditLocal";
+import { auditEcommercePage, auditEcommerceSite } from "@/lib/auditors/auditEcommerce";
+import { auditHreflangDeep } from "@/lib/auditors/auditHreflang";
+import { auditModernWeb } from "@/lib/auditors/auditModernWeb";
+import { auditSxoPage } from "@/lib/auditors/auditSxo";
+import { auditParasiteWithWhois } from "@/lib/auditors/auditParasite";
+import { auditBacklinksFree } from "@/lib/auditors/auditBacklinks";
+import { auditBrandAndHeritage } from "@/lib/auditors/auditBrandHeritage";
+import { auditIndexNow, detectIndexNowKey, submitIndexNow } from "@/lib/auditors/auditIndexNow";
+import { auditScreenshots, captureScreenshotEvidence } from "@/lib/auditors/auditScreenshots";
+import { captureSnapshot, compareSnapshots, loadBaseline, saveBaseline } from "@/lib/drift/driftEngine";
+import { makeResult } from "@/lib/auditors/makeResult";
+import { getTitle, parseHtml } from "@/lib/utils/html";
 import { buildPageResults, finalizeReport } from "@/lib/audit/scoring";
 import { getDomain, generateId } from "@/lib/utils/url";
 import { slimReport } from "@/lib/audit/slimReport";
@@ -143,12 +160,12 @@ export async function runAudit(
           ? "Starting Webflow & General Web Crawl (following page links + sitemap)..."
           : `Starting Webflow & General Web Crawl (cap ${config.maxPages}; link discovery)...`
         : unlimited
-          ? "Fetching robots.txt + /sitemap.xml (dig nested .xml children only; no guessed paths)..."
-          : `Fetching robots.txt + /sitemap.xml (cap ${config.maxPages}; nested dig only)...`,
+          ? "Fetching robots.txt + sitemap (if missing, will follow internal links to audit all reachable pages)..."
+          : `Fetching robots.txt + sitemap (cap ${config.maxPages}; link + CSR headless fallback if no sitemap)...`,
     });
 
     const crawlFn = isWebflowMode ? crawlWebflowSite : crawlSite;
-    const crawl = await crawlFn(url, config, (current, discovered, remaining, pageUrl) => {
+    let crawl = await crawlFn(url, config, (current, discovered, remaining, pageUrl) => {
       const denom = unlimited ? Math.max(discovered, current, 1) : Math.max(config.maxPages, 1);
       const crawlShare = Math.min(1, current / denom);
       emit({
@@ -167,13 +184,15 @@ export async function runAudit(
 
     let pages = crawl.pages;
     pages.sort((a, b) => (a.finalUrl || a.url).localeCompare(b.finalUrl || b.url));
+    let crawlResult = crawl;
+
     const renderPromise = (async () => {
       if (isHeadlessEnabled()) {
         emit({
           phase: "rendering",
           current: 0,
           total: pages.length,
-          discovered: crawl.allDiscoveredUrls.length,
+          discovered: crawlResult.allDiscoveredUrls.length,
           remaining: pages.length,
           percent: 64,
           message: "Rendering pages in headless Chromium for accurate on-page SEO...",
@@ -185,14 +204,100 @@ export async function runAudit(
                 phase: "rendering",
                 current: done,
                 total,
-                discovered: crawl.allDiscoveredUrls.length,
+                discovered: crawlResult.allDiscoveredUrls.length,
                 remaining: total - done,
-                percent: 64 + (done / Math.max(total, 1)) * 8,
+                percent: 64 + (done / Math.max(total, 1)) * 5,
                 url: pageUrl,
                 message: `Headless render ${done}/${total}`,
               });
             },
           });
+
+          // CSR/SPA: first HTTP crawl often finds only the seed — expand from rendered DOM
+          const thinDiscovery =
+            !crawlResult.sitemapOnly &&
+            crawlResult.allDiscoveredUrls.length <= Math.max(pages.length, 1);
+          if (thinDiscovery) {
+            const launchErr = getHeadlessLaunchError();
+            if (launchErr) {
+              emit({
+                phase: "rendering",
+                current: 0,
+                total: pages.length,
+                discovered: crawlResult.allDiscoveredUrls.length,
+                remaining: 0,
+                percent: 64,
+                message: `Headless browser missing — CSR link discovery skipped. Run: pnpm exec playwright install chromium`,
+              });
+            }
+
+            if (pages.some((p) => p.rendered && p.html) || isHeadlessEnabled()) {
+              emit({
+                phase: "crawling",
+                current: pages.length,
+                total: crawlResult.allDiscoveredUrls.length,
+                discovered: crawlResult.allDiscoveredUrls.length,
+                remaining: 0,
+                percent: 55,
+                message: "Expanding crawl from rendered page links (CSR/SPA discovery)...",
+              });
+
+              crawlResult = {
+                ...crawlResult,
+                pages,
+              };
+              crawlResult = await expandCrawlFromRenderedPages(
+                crawlResult,
+                url,
+                config,
+                (current, discovered, remaining, pageUrl) => {
+                  emit({
+                    phase: "crawling",
+                    current,
+                    total: discovered,
+                    discovered,
+                    remaining,
+                    percent: 55 + Math.min(8, (current / Math.max(discovered, 1)) * 8),
+                    url: pageUrl,
+                    message: `CSR link crawl ${current} done · ${discovered} discovered · ${remaining} left`,
+                  });
+                }
+              );
+
+              pages = crawlResult.pages;
+              pages.sort((a, b) => (a.finalUrl || a.url).localeCompare(b.finalUrl || b.url));
+
+              const needsRender = pages.filter(
+                (p) => !p.rendered && p.statusCode >= 200 && p.statusCode < 400
+              );
+              if (needsRender.length > 0) {
+                emit({
+                  phase: "rendering",
+                  current: 0,
+                  total: needsRender.length,
+                  discovered: crawlResult.allDiscoveredUrls.length,
+                  remaining: needsRender.length,
+                  percent: 66,
+                  message: `Rendering ${needsRender.length} newly discovered page(s)...`,
+                });
+                pages = await enrichPagesWithRender(pages, {
+                  onProgress: (done, total, pageUrl) => {
+                    emit({
+                      phase: "rendering",
+                      current: done,
+                      total,
+                      discovered: crawlResult.allDiscoveredUrls.length,
+                      remaining: total - done,
+                      percent: 66 + (done / Math.max(total, 1)) * 6,
+                      url: pageUrl,
+                      message: `Headless render ${done}/${total}`,
+                    });
+                  },
+                });
+                crawlResult = { ...crawlResult, pages };
+              }
+            }
+          }
         } finally {
           await closeRenderBrowser();
         }
@@ -352,6 +457,9 @@ export async function runAudit(
     // Wait for DOM Rendering & PSI to complete concurrently before full auditing
     await Promise.all([renderPromise, psiPromise]);
 
+    // Prefer expanded crawl (CSR second-pass may have added pages during render)
+    crawl = crawlResult;
+
     pages = pages.map((page) => {
       const metrics = psiResults.get(page.finalUrl);
       return metrics ? { ...page, labMetrics: metrics } : page;
@@ -365,11 +473,22 @@ export async function runAudit(
     const pageData: any[] = [];
 
     // Parallel Batch Auditing across Web Worker pool
+    const ecommerceMeta = auditEcommerceSite(crawlWithPages);
     const auditingPromise = AuditWorkerPool.getInstance().processBatches(
       pagesToAudit,
-      async (batch, workerId) => {
+      async (batch, _workerId) => {
         return batch.map((page) => {
-          const pageChecks = [...auditPage(page, url), ...auditPerformance(page), ...auditAssets(page)];
+          const pageChecks = [
+            ...auditPage(page, url),
+            ...auditPerformance(page),
+            ...auditAssets(page),
+            ...auditGeoPage(page),
+            ...auditSchemaDeep(page),
+            ...auditContentQuality(page),
+            ...auditEcommercePage(page, ecommerceMeta.siteIsEcommerce),
+            ...auditModernWeb(page),
+            ...auditSxoPage(page),
+          ];
           return {
             pageData: {
               url: page.url,
@@ -465,11 +584,108 @@ export async function runAudit(
       remaining: crawl.remainingUrls.length,
       discovered: crawl.allDiscoveredUrls.length,
       percent: 96,
-      message: "Aggregating site-level checks and scoring...",
+      message: "Aggregating site-level checks + free web signals (CC, Wayback, brand)…",
     });
 
     // Await background security checks
     const [sensitiveFiles, notFoundCheck] = await securityPromise;
+
+    const homepageHtml = homepage?.html || pages[0]?.html || "";
+    const host = (() => {
+      try {
+        return new URL(url).hostname;
+      } catch {
+        return report.domain;
+      }
+    })();
+    const homepageTitle = homepage ? getTitle(parseHtml(homepage.html)) : undefined;
+
+    const [
+      llmsInfo,
+      rslInfo,
+      parasiteChecks,
+      backlinkChecks,
+      brandHeritageChecks,
+      indexNowDetection,
+      screenshotEvidence,
+    ] = await Promise.all([
+      fetchLlmsTxt(origin),
+      detectRsl(origin, homepageHtml),
+      auditParasiteWithWhois(crawlWithPages, url),
+      auditBacklinksFree(host),
+      auditBrandAndHeritage(host, homepageTitle),
+      detectIndexNowKey(origin),
+      captureScreenshotEvidence(homepage?.finalUrl || url),
+    ]);
+
+    // Optional free IndexNow submit when key is configured
+    let indexNowSubmit: { ok: boolean; submitted: number; error?: string } | undefined;
+    if (indexNowDetection.keyFound && indexNowDetection.keyValue && indexNowDetection.keyLocation) {
+      const submitUrls = (homepage ? [homepage.finalUrl] : [])
+        .concat(pagesToAudit.slice(0, 9).map((p) => p.finalUrl))
+        .filter((u, i, arr) => arr.indexOf(u) === i)
+        .slice(0, 10);
+      indexNowSubmit = await submitIndexNow({
+        host,
+        key: indexNowDetection.keyValue,
+        keyLocation: indexNowDetection.keyLocation,
+        urls: submitUrls,
+      });
+    }
+
+    const aiCrawlerChecks = auditAiCrawlers(crawl.robots, llmsInfo, rslInfo);
+    const localChecks = auditLocalSeo(crawlWithPages, url);
+    const hreflangChecks = auditHreflangDeep(crawlWithPages);
+    const indexNowCheck = auditIndexNow(indexNowDetection, indexNowSubmit);
+    const screenshotCheck = auditScreenshots(screenshotEvidence);
+
+    // Drift: auto-compare if baseline exists; always refresh baseline snapshot for homepage
+    let driftSummary: AuditReport["driftSummary"];
+    let driftCheck = makeResult(80, "manual", 0, 5, "SEO drift baseline not compared this run", {
+      recommendation: "Baselines are saved automatically for the homepage. Re-audit later to detect regressions, or use POST /api/drift.",
+      evidence: ["Tracked: title, meta, canonical, robots, headings, schema, OG, CWV, content hash"],
+    });
+
+    if (homepage) {
+      const snap = captureSnapshot(homepage);
+      const existing = await loadBaseline(homepage.finalUrl);
+      if (existing) {
+        const cmp = compareSnapshots(existing, snap);
+        driftSummary = {
+          baselineAt: existing.capturedAt,
+          findingCount: cmp.findings.length,
+          critical: cmp.findings.filter((f) => f.severity === "critical").length,
+          high: cmp.findings.filter((f) => f.severity === "high").length,
+        };
+        if (cmp.unchanged) {
+          driftCheck = makeResult(80, "pass", 5, 5, "No SEO drift vs stored baseline", {
+            evidence: [`Baseline: ${existing.capturedAt}`, `Compared: ${snap.capturedAt}`],
+            confidence: "measured",
+          });
+        } else {
+          const sev = driftSummary.critical > 0 ? "fail" : driftSummary.high > 0 ? "warn" : "warn";
+          driftCheck = makeResult(
+            80,
+            sev,
+            sev === "fail" ? 1 : 3,
+            5,
+            `SEO drift detected: ${cmp.findings.length} change(s) (${driftSummary.critical} critical)`,
+            {
+              evidence: cmp.findings.slice(0, 8).map((f) => `[${f.severity}] ${f.rule}: ${f.message}`),
+              recommendation: "Review unintended regressions before/after deploy. Update baseline when changes are intentional.",
+              isGenuineSeoIssue: driftSummary.critical > 0 || driftSummary.high > 0,
+              confidence: "measured",
+            }
+          );
+        }
+      } else {
+        driftCheck = makeResult(80, "pass", 5, 5, "SEO drift baseline captured for future comparisons", {
+          evidence: [`Saved baseline for ${homepage.finalUrl}`, `Captured ${snap.capturedAt}`],
+          confidence: "measured",
+        });
+      }
+      await saveBaseline(snap).catch(() => undefined);
+    }
 
     const siteChecks = [
       ...auditSiteLevel(crawlWithPages, url),
@@ -480,6 +696,19 @@ export async function runAudit(
       auditHttpProtocol(homepage),
       audit404Ux(notFoundCheck),
       ...auditManualIntegrations(),
+      ...aiCrawlerChecks,
+      ...localChecks,
+      ...hreflangChecks,
+      ...parasiteChecks,
+      ...backlinkChecks,
+      ...brandHeritageChecks,
+      indexNowCheck,
+      screenshotCheck,
+      driftCheck,
+      // E-commerce site-level review only when local didn't already score #72 as non-na
+      ...(localChecks.some((c) => c.checkpointId === 72 && c.status !== "na")
+        ? []
+        : [ecommerceMeta.reviewCheck]),
     ];
 
     const securityChecks = auditSecurity(
@@ -498,7 +727,11 @@ export async function runAudit(
       remainingUrls: crawl.remainingUrls,
     };
 
+    const geoReadinessScore = aggregateGeoReadiness(pagesToAudit);
+
     const finalReport = slimReport(finalizeReport(report, allChecks, buildPageResults(pageData)));
+    finalReport.geoReadinessScore = geoReadinessScore;
+    if (driftSummary) finalReport.driftSummary = driftSummary;
     finalReport.grammarSuggestions = (grammarSuggestions || []).slice(0, 20).map((p) => ({
       url: p.url,
       textSampleChars: p.textSampleChars,
@@ -512,6 +745,13 @@ export async function runAudit(
       })),
     }));
     if (grammarError) finalReport.grammarError = grammarError.slice(0, 300);
+
+    if (geoReadinessScore > 0) {
+      finalReport.summary.strengths = [
+        `GEO/AEO readiness ${geoReadinessScore}/100 (citability, structure, multimodal, recency)`,
+        ...finalReport.summary.strengths,
+      ].slice(0, 10);
+    }
 
     if (finalReport.remainingUrls.length > 0) {
       finalReport.summary.topIssues = [
