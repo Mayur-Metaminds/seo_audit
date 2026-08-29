@@ -12,9 +12,8 @@ export function getCheckpointCatalogRows(): Array<[string, string, string, strin
   ]);
 }
 
-export function renderCheckpointCatalogMarkdown(): string {
-  let md = `## Audit Checklist (${TOTAL_CHECKPOINTS} checkpoints)\n\n`;
-  md += `This audit evaluates sites against the following Metaminds SEO Check framework:\n\n`;
+export function renderCheckpointCatalogBody(): string {
+  let md = `This audit evaluates sites against the following Metaminds SEO Check framework:\n\n`;
 
   for (const category of CATEGORY_ORDER) {
     const items = FRAMEWORK_CHECKPOINTS.filter((cp) => cp.category === category);
@@ -28,4 +27,8 @@ export function renderCheckpointCatalogMarkdown(): string {
   }
 
   return md;
+}
+
+export function renderCheckpointCatalogMarkdown(): string {
+  return `## Audit Checklist (${TOTAL_CHECKPOINTS} checkpoints)\n\n${renderCheckpointCatalogBody()}`;
 }

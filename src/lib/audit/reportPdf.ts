@@ -1,10 +1,21 @@
 import { jsPDF } from "jspdf";
 import autoTable from "jspdf-autotable";
-import type { AuditReport } from "@/types/audit.types";
+import type { AuditReport, CheckResult } from "@/types/audit.types";
 import { FRAMEWORK_CHECKPOINTS, getGrade, TOTAL_CHECKPOINTS } from "@/data/framework";
 import { getCheckpointCatalogRows } from "@/lib/audit/checkpointCatalog";
 import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
 import type { ReportExportVariant } from "@/lib/audit/reportExport";
+import {
+  buildRecommendedActions,
+  checkpointShortLabel,
+  formatPriorityFinding,
+  gradeLongLabel,
+  gradeShortLabel,
+  pageIssueSummary,
+  pagePath,
+  reportScorePercentage,
+  useTableForCategory,
+} from "@/lib/audit/reportFormat";
 import { formatBytes, formatMs } from "@/lib/utils/url";
 
 const COLORS = {
@@ -30,6 +41,14 @@ function statusLabel(status: string): string {
   return { pass: "PASS", warn: "WARN", fail: "FAIL", na: "N/A", manual: "MANUAL" }[status] || status.toUpperCase();
 }
 
+function stripMarkdown(text: string): string {
+  return text.replace(/\*\*/g, "");
+}
+
+function lastTableY(doc: jsPDF): number {
+  return (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
+}
+
 export function generatePdfReport(
   report: AuditReport,
   variant: ReportExportVariant = "full"
@@ -49,6 +68,7 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
   const margin = 15;
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
+  const isRisk = variant === "risk-focused";
 
   function addPage() {
     doc.addPage();
@@ -61,6 +81,14 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     }
   }
 
+  function sectionRule() {
+    checkSpace(6);
+    doc.setDrawColor(...COLORS.muted);
+    doc.setLineWidth(0.2);
+    doc.line(margin, y, pageWidth - margin, y);
+    y += 5;
+  }
+
   function heading(text: string, size: number, color = COLORS.dark) {
     checkSpace(size * 0.5 + 6);
     doc.setFontSize(size);
@@ -68,6 +96,15 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     doc.setFont("helvetica", "bold");
     doc.text(text, margin, y + size * 0.35);
     y += size * 0.45 + 3;
+  }
+
+  function subheading(text: string, size = 10, color = COLORS.brand) {
+    checkSpace(size * 0.5 + 5);
+    doc.setFontSize(size);
+    doc.setTextColor(...color);
+    doc.setFont("helvetica", "bold");
+    doc.text(text, margin, y + size * 0.35);
+    y += size * 0.45 + 2;
   }
 
   function bodyText(text: string, size = 9, color = COLORS.text) {
@@ -80,6 +117,21 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     y += lines.length * (size * 0.35) + 2;
   }
 
+  function bulletText(text: string, size = 8, indent = 4) {
+    doc.setFontSize(size);
+    doc.setTextColor(...COLORS.text);
+    doc.setFont("helvetica", "normal");
+    const lines = doc.splitTextToSize(text, contentWidth - indent);
+    checkSpace(lines.length * (size * 0.35) + 1.5);
+    doc.text(`• ${lines[0]}`, margin + indent, y + size * 0.3);
+    for (let i = 1; i < lines.length; i++) {
+      y += size * 0.35;
+      checkSpace(size * 0.35);
+      doc.text(lines[i], margin + indent + 3, y + size * 0.3);
+    }
+    y += size * 0.35 + 1.5;
+  }
+
   function addFooter(pageNum: number, totalPages: number) {
     const footerY = pageHeight - 8;
     doc.setFontSize(7);
@@ -89,20 +141,34 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     doc.text(`Page ${pageNum} of ${totalPages}`, pageWidth - margin, footerY, { align: "right" });
   }
 
-  // ── Cover Banner ──
-  const percentage =
-    typeof report.scorePercentage === "number"
-      ? report.scorePercentage
-      : report.maxScore > 0
-        ? Math.round((report.overallScore / report.maxScore) * 100)
-        : 0;
+  function renderCheckDetail(check: CheckResult) {
+    const cp = FRAMEWORK_CHECKPOINTS.find((f) => f.id === check.checkpointId);
+    const titleColor = statusColor(check.status);
+    subheading(`${statusLabel(check.status)} #${check.checkpointId}: ${cp?.name || "Check"}`, 9, titleColor);
+    bulletText(`Score: ${check.score} / ${check.maxScore}`, 8);
+    bulletText(`Finding: ${check.message}`, 8);
+    if (check.recommendation) {
+      bulletText(`Recommendation: ${check.recommendation}`, 8);
+    }
+    if (check.evidence?.length) {
+      bulletText("Evidence:", 8);
+      for (const item of check.evidence.slice(0, 8)) {
+        bulletText(item, 7.5, 8);
+      }
+    }
+    if (check.affectedUrls?.length) {
+      bulletText("Affected URLs:", 8);
+      for (const url of check.affectedUrls.slice(0, 8)) {
+        bulletText(url, 7.5, 8);
+      }
+    }
+    y += 2;
+  }
+
+  const percentage = reportScorePercentage(report);
   const gradeKey = getGrade(percentage);
-  const gradeLabel = {
-    elite: "Elite (90%+)",
-    good: "Good (70-89%)",
-    "needs-work": "Needs Work (50-69%)",
-    critical: "Critical (<50%)",
-  }[gradeKey];
+  const gradeLabel = gradeLongLabel(percentage);
+  const gradeShort = gradeShortLabel(percentage);
   const gradeColor = {
     elite: COLORS.pass,
     good: COLORS.brand,
@@ -110,18 +176,17 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     critical: COLORS.fail,
   }[gradeKey];
 
+  // ── Cover Banner ──
   doc.setFillColor(...COLORS.dark);
   doc.rect(0, 0, pageWidth, 50, "F");
 
   doc.setFontSize(22);
   doc.setTextColor(...COLORS.white);
   doc.setFont("helvetica", "bold");
-  const reportTitle =
-    variant === "risk-focused" ? "SEO Audit — Risk-Focused" : "SEO Audit Report";
-  const reportSubtitle =
-    variant === "risk-focused"
-      ? `Metaminds SEO Check — risk-focused (${TOTAL_CHECKPOINTS}-check framework)`
-      : `Metaminds SEO Check — ${TOTAL_CHECKPOINTS} checkpoints`;
+  const reportTitle = isRisk ? "SEO Audit — Risk-Focused" : "SEO Audit Report";
+  const reportSubtitle = isRisk
+    ? `Metaminds SEO Check — risk-focused (${TOTAL_CHECKPOINTS}-check framework)`
+    : `Metaminds SEO Check — ${TOTAL_CHECKPOINTS} checkpoints`;
 
   doc.text(reportTitle, margin, 20);
 
@@ -135,7 +200,6 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     37
   );
 
-  // Score badge
   doc.setFillColor(...gradeColor);
   doc.roundedRect(pageWidth - margin - 40, 10, 40, 28, 3, 3, "F");
   doc.setFontSize(26);
@@ -167,26 +231,34 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     },
   });
 
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  y = lastTableY(doc) + 6;
+  sectionRule();
 
   // ── Executive Summary ──
   heading("Executive Summary", 14);
+  bodyText(
+    `Overall Score: ${report.overallScore} / ${report.maxScore} (${percentage}%) — ${gradeShort}`,
+    10,
+    COLORS.dark
+  );
+
+  const summaryRows: string[][] = [
+    ["Passed", String(report.summary.passed)],
+    ["Warnings", String(report.summary.warnings)],
+    ["Failed", String(report.summary.failed)],
+    ["Manual Review", String(report.summary.manual)],
+    ["Pages Audited", String(report.pagesAudited)],
+    ["Total Pages Found", String(report.totalPagesFound)],
+  ];
+  if ((report.remainingUrls || []).length > 0) {
+    summaryRows.push(["Remaining (not audited)", String(report.remainingUrls.length)]);
+  }
 
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin },
-    head: [["Metric", "Value"]],
-    body: [
-      ["Overall Score", `${report.overallScore} / ${report.maxScore} (${percentage}%)`],
-      ["Grade", gradeLabel],
-      ["Passed Checks", String(report.summary.passed)],
-      ["Warning Checks", String(report.summary.warnings)],
-      ["Failed Checks", String(report.summary.failed)],
-      ["Manual Review Checks", String(report.summary.manual)],
-      ["Checkpoints in Framework", String(TOTAL_CHECKPOINTS)],
-      ["Pages Audited", String(report.pagesAudited)],
-      ["Total Pages Discovered", String(report.totalPagesFound)],
-    ],
+    head: [["Metric", "Count"]],
+    body: summaryRows,
     theme: "striped",
     headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 8, fontStyle: "bold", cellPadding: 1.5 },
     bodyStyles: { fontSize: 8, textColor: COLORS.text, cellPadding: 1.2 },
@@ -194,161 +266,177 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
     columnStyles: { 0: { fontStyle: "bold", cellWidth: 55 } },
   });
 
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
+  y = lastTableY(doc) + 4;
+  bodyText(
+    `Scoring basis: ${report.overallScore} points earned / ${report.maxScore} applicable points = ${percentage}%`,
+    8,
+    COLORS.muted
+  );
 
-  // ── Priority Issues ──
-  if (report.summary.topIssues.length > 0) {
-    checkSpace(25);
-    heading("Priority Issues for Developers", 12, COLORS.fail);
-
-    const issueRows = report.summary.topIssues.map((issue) => [issue]);
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      head: [["Issue Description"]],
-      body: issueRows,
-      theme: "striped",
-      headStyles: { fillColor: COLORS.fail, textColor: COLORS.white, fontSize: 8, fontStyle: "bold", cellPadding: 1.2 },
-      bodyStyles: { fontSize: 8, textColor: COLORS.dark, cellPadding: 1.5 },
-      alternateRowStyles: { fillColor: COLORS.lightGray },
-    });
-
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 5;
+  if (!isRisk && report.summary.strengths.length > 0) {
+    y += 2;
+    subheading("Strengths", 10, COLORS.pass);
+    for (const strength of report.summary.strengths.slice(0, 10)) {
+      bulletText(strength, 8);
+    }
   }
 
-  // ── Remaining URLs ──
   const remaining = report.remainingUrls || [];
   if (remaining.length > 0) {
-    checkSpace(25);
-    heading(`Remaining Pages (${remaining.length} discovered)`, 12, COLORS.warn);
-
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      head: [["#", "Discovered URL"]],
-      body: remaining.slice(0, 25).map((u, i) => [String(i + 1), u]),
-      theme: "striped",
-      headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 8, fontStyle: "bold", cellPadding: 1.2 },
-      bodyStyles: { fontSize: 7, textColor: COLORS.text, cellPadding: 1.2 },
-      alternateRowStyles: { fillColor: COLORS.lightGray },
-      columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: contentWidth - 10 } },
-    });
-
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 3;
-    if (remaining.length > 25) {
-      bodyText(`…and ${remaining.length - 25} more discovered URLs.`, 7.5, COLORS.muted);
-    }
     y += 2;
+    subheading("Remaining URLs (not audited)", 10, COLORS.warn);
+    for (const url of remaining.slice(0, 25)) {
+      bulletText(url, 7.5);
+    }
+    if (remaining.length > 25) {
+      bodyText(`…and ${remaining.length - 25} more`, 7.5, COLORS.muted);
+    }
+  }
+
+  // ── Priority Findings ──
+  if (report.summary.topIssues.length > 0) {
+    sectionRule();
+    heading("Priority Findings", 13);
+    report.summary.topIssues.slice(0, 12).forEach((issue, i) => {
+      bodyText(stripMarkdown(formatPriorityFinding(issue, i + 1)), 8.5);
+    });
   }
 
   // ── Category Breakdown ──
-  checkSpace(35);
-  heading("Category Breakdown", 13);
+  sectionRule();
+  heading(`Category Breakdown${isRisk ? " (in scope)" : ""}`, 13);
+
+  const categoryRows = report.categoryScores.map((cat) => [
+    cat.label,
+    String(cat.score),
+    String(cat.maxScore),
+    `${cat.percentage}%`,
+  ]);
+  if (isRisk) {
+    categoryRows.push([
+      "Total (risk scope)",
+      String(report.overallScore),
+      String(report.maxScore),
+      `${percentage}%`,
+    ]);
+  }
 
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin },
-    head: [["Category", "Score", "Max", "%", "Status"]],
-    body: report.categoryScores.map((cat) => [
-      cat.label,
-      String(cat.score),
-      String(cat.maxScore),
-      `${cat.percentage}%`,
-      cat.percentage >= 80 ? "Good" : cat.percentage >= 60 ? "Needs Work" : "Critical",
-    ]),
+    head: [["Category", "Score", "Max", "%"]],
+    body: categoryRows,
     theme: "striped",
     headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 8, fontStyle: "bold", cellPadding: 1.5 },
     bodyStyles: { fontSize: 8, textColor: COLORS.text, cellPadding: 1.5 },
     alternateRowStyles: { fillColor: COLORS.lightGray },
     didParseCell: (data) => {
-      if (data.column.index === 4 && data.section === "body") {
-        const val = data.cell.text[0];
-        if (val === "Good") data.cell.styles.textColor = COLORS.pass;
-        else if (val === "Needs Work") data.cell.styles.textColor = COLORS.warn;
-        else data.cell.styles.textColor = COLORS.fail;
+      if (isRisk && data.section === "body" && data.row.index === categoryRows.length - 1) {
+        data.cell.styles.fontStyle = "bold";
       }
     },
   });
 
-  y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6;
+  y = lastTableY(doc) + 6;
+  sectionRule();
 
   // ── Detailed Findings ──
+  heading("Detailed Findings", 13);
+
   for (const cat of report.categoryScores) {
-    checkSpace(35);
-    heading(cat.label, 11, COLORS.brand);
+    checkSpace(20);
+    subheading(cat.label, 11);
 
-    const rows = cat.checks.map((check) => {
-      const cp = FRAMEWORK_CHECKPOINTS.find((f) => f.id === check.checkpointId);
-      return [
-        `#${check.checkpointId}`,
-        cp?.name || "Check",
-        statusLabel(check.status),
-        cp?.priority?.toUpperCase() || "—",
-        `${check.score}/${check.maxScore}`,
-        check.message,
-        check.recommendation || "—",
-      ];
-    });
+    if (useTableForCategory(cat.category)) {
+      const rows = cat.checks.map((check) => {
+        const finding =
+          check.status === "fail" && /\d/.test(check.message)
+            ? check.message
+            : check.message;
+        return [
+          checkpointShortLabel(check.checkpointId),
+          statusLabel(check.status),
+          `${check.score}/${check.maxScore}`,
+          finding,
+        ];
+      });
 
-    autoTable(doc, {
-      startY: y,
-      margin: { left: margin, right: margin },
-      head: [["#", "Check", "Status", "Priority", "Score", "Finding", "Recommendation"]],
-      body: rows,
-      theme: "striped",
-      headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 7, fontStyle: "bold", cellPadding: 1.2 },
-      bodyStyles: { fontSize: 7, textColor: COLORS.text, cellPadding: 1.2 },
-      alternateRowStyles: { fillColor: COLORS.lightGray },
-      columnStyles: {
-        0: { cellWidth: 8 },
-        1: { cellWidth: 32 },
-        2: { cellWidth: 12 },
-        3: { cellWidth: 14 },
-        4: { cellWidth: 12 },
-        5: { cellWidth: 42 },
-        6: { cellWidth: contentWidth - 120 },
-      },
-      didParseCell: (data) => {
-        if (data.column.index === 2 && data.section === "body") {
-          const val = data.cell.text[0];
-          data.cell.styles.textColor = statusColor(val.toLowerCase());
-          data.cell.styles.fontStyle = "bold";
-        }
-      },
-    });
+      autoTable(doc, {
+        startY: y,
+        margin: { left: margin, right: margin },
+        head: [["Check", "Status", "Score", "Finding"]],
+        body: rows,
+        theme: "striped",
+        headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 7, fontStyle: "bold", cellPadding: 1.2 },
+        bodyStyles: { fontSize: 7, textColor: COLORS.text, cellPadding: 1.2 },
+        alternateRowStyles: { fillColor: COLORS.lightGray },
+        columnStyles: {
+          0: { cellWidth: 38 },
+          1: { cellWidth: 14 },
+          2: { cellWidth: 14 },
+          3: { cellWidth: contentWidth - 66 },
+        },
+        didParseCell: (data) => {
+          if (data.column.index === 1 && data.section === "body") {
+            data.cell.styles.textColor = statusColor(data.cell.text[0].toLowerCase());
+            data.cell.styles.fontStyle = "bold";
+          }
+        },
+      });
 
-    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
+      y = lastTableY(doc) + 3;
+      bodyText(
+        `Category total: ${cat.score} / ${cat.maxScore} (${cat.percentage}%)`,
+        8,
+        COLORS.muted
+      );
+    } else {
+      for (const check of cat.checks) {
+        renderCheckDetail(check);
+      }
+      if (cat.maxScore > 0) {
+        bodyText(
+          `Category total: ${cat.score} / ${cat.maxScore} (${cat.percentage}%)`,
+          8,
+          COLORS.muted
+        );
+      }
+    }
+
+    y += 2;
+    sectionRule();
   }
 
-  // ── Per-Page Results ──
-  checkSpace(35);
-  heading("Per-Page Results", 13);
+  // ── Per-Page Summary ──
+  heading("Per-Page Summary", 13);
 
-  const pageRows = report.pageResults.map((page) => [
-    page.url.replace(/^https?:\/\/[^/]+/, ""),
-    String(page.statusCode),
-    formatMs(page.responseTimeMs),
-    formatBytes(page.pageSizeBytes),
-    page.issues.length > 0 ? String(page.issues.length) : "Clean",
-    page.issues.slice(0, 3).join("; ") || "No issues",
-  ]);
+  const pagesWithIssues = report.pageResults.filter((p) => p.issues.length > 0);
+  const perPageRows = (pagesWithIssues.length > 0 ? pagesWithIssues : report.pageResults).slice(
+    0,
+    isRisk ? 50 : 100
+  );
 
   autoTable(doc, {
     startY: y,
     margin: { left: margin, right: margin },
-    head: [["URL Path", "HTTP", "TTFB", "Size", "Issues", "Top Findings"]],
-    body: pageRows,
+    head: [["Page", "HTTP", "TTFB", "Size", "Issues"]],
+    body: perPageRows.map((page) => [
+      pagePath(page.url),
+      String(page.statusCode),
+      formatMs(page.responseTimeMs),
+      formatBytes(page.pageSizeBytes),
+      pageIssueSummary(page),
+    ]),
     theme: "striped",
     headStyles: { fillColor: COLORS.dark, textColor: COLORS.white, fontSize: 7.5, fontStyle: "bold", cellPadding: 1.2 },
     bodyStyles: { fontSize: 7, textColor: COLORS.text, cellPadding: 1.2 },
     alternateRowStyles: { fillColor: COLORS.lightGray },
     columnStyles: {
-      0: { cellWidth: 45 },
+      0: { cellWidth: 55 },
       1: { cellWidth: 12 },
-      2: { cellWidth: 14 },
-      3: { cellWidth: 14 },
-      4: { cellWidth: 12 },
-      5: { cellWidth: contentWidth - 97 },
+      2: { cellWidth: 16 },
+      3: { cellWidth: 16 },
+      4: { cellWidth: contentWidth - 99 },
     },
     didParseCell: (data) => {
       if (data.column.index === 4 && data.section === "body") {
@@ -358,6 +446,24 @@ function renderPdfReport(report: AuditReport, variant: ReportExportVariant): Uin
       }
     },
   });
+
+  y = lastTableY(doc) + 4;
+  const totalPagesShown = perPageRows.length;
+  const totalPagesAvailable =
+    pagesWithIssues.length > 0 ? pagesWithIssues.length : report.pageResults.length;
+  if (totalPagesAvailable > totalPagesShown) {
+    bodyText(`…and ${totalPagesAvailable - totalPagesShown} more page(s)`, 7.5, COLORS.muted);
+  }
+
+  // ── Recommended actions ──
+  const actions = buildRecommendedActions(report);
+  if (actions.length > 0) {
+    sectionRule();
+    heading("Recommended actions (priority order)", 13);
+    actions.forEach((action, i) => {
+      bodyText(`${i + 1}. ${action}`, 8.5);
+    });
+  }
 
   // ── Add page numbers ──
   const totalPages = doc.getNumberOfPages();
