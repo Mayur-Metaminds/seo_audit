@@ -8,6 +8,7 @@ import {
 import { generatePdfReport, generateRiskFocusedPdfReport } from "@/lib/audit/reportPdf";
 
 export const runtime = "nodejs";
+export const maxDuration = 120;
 
 export async function POST(request: Request) {
   try {
@@ -41,7 +42,9 @@ export async function POST(request: Request) {
     }
 
     const pdf =
-      variant === "risk-focused" ? generateRiskFocusedPdfReport(report) : generatePdfReport(report);
+      variant === "risk-focused"
+        ? await generateRiskFocusedPdfReport(report)
+        : await generatePdfReport(report);
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",

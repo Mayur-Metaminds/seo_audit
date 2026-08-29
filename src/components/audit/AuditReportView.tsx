@@ -15,7 +15,6 @@ import {
   generateRiskFocusedMarkdownReport,
   type ReportExportVariant,
 } from "@/lib/audit/reportExport";
-import { generatePdfReport, generateRiskFocusedPdfReport } from "@/lib/audit/reportPdf";
 import { Download, FileText, ArrowLeft, Loader2, AlertTriangle } from "lucide-react";
 
 interface AuditReportViewProps {
@@ -52,10 +51,20 @@ async function downloadExport(
     return;
   }
 
-  const pdf =
-    variant === "risk-focused" ? generateRiskFocusedPdfReport(report) : generatePdfReport(report);
-  const bytes = new Uint8Array(pdf);
-  triggerDownload(new Blob([bytes], { type: "application/pdf" }), `${base}.pdf`);
+  if (format === "pdf") {
+    const res = await fetch(`/api/export?format=pdf&variant=${variant}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(report),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: "PDF export failed" }));
+      throw new Error(typeof err.error === "string" ? err.error : "PDF export failed");
+    }
+    const blob = await res.blob();
+    triggerDownload(blob, `${base}.pdf`);
+    return;
+  }
 }
 
 export function AuditReportView({ auditId }: AuditReportViewProps) {
