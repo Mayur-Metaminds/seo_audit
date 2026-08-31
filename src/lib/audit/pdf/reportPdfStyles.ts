@@ -24,6 +24,7 @@ export function buildReportPdfStyles(
   --fail: #d93025;
   --table-head: #2e0d54;
   --table-stripe: rgba(255, 255, 255, 0.55);
+  --box-border: 1.5px solid rgba(46, 13, 84, 0.14);
   --cover-bg: url("${assets.cover}");
   --page-a-bg: url("${assets.pageA}");
   --page-b-bg: url("${assets.pageB}");
@@ -104,7 +105,7 @@ p { margin: 0 0 8px; }
 .table-panel {
   background: rgba(255, 255, 255, 0.9);
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: var(--box-border);
   margin: 10px 0 14px;
   box-shadow: 0 1px 8px rgba(46, 13, 84, 0.06);
   page-break-inside: auto;
@@ -300,17 +301,12 @@ tbody tr:last-child td { border-bottom: none; }
 /* ── Executive summary panel ── */
 .exec-panel {
   background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(46, 13, 84, 0.1);
+  border: var(--box-border);
   border-radius: 10px;
   overflow: hidden;
   margin: 12px 0 16px;
   page-break-inside: avoid;
   box-shadow: 0 2px 12px rgba(46, 13, 84, 0.08);
-}
-
-.exec-panel-accent {
-  height: 5px;
-  background: linear-gradient(90deg, #2e0d54 0%, #5b2d8b 45%, #9b6fd4 100%);
 }
 
 .exec-panel-body {
@@ -395,6 +391,7 @@ tbody tr:last-child td { border-bottom: none; }
 
 .exec-stat {
   background: var(--brand-lilac);
+  border: var(--box-border);
   border-radius: 8px;
   padding: 10px 12px;
   text-align: center;
@@ -427,7 +424,7 @@ tbody tr:last-child td { border-bottom: none; }
 .metrics-table {
   background: rgba(255, 255, 255, 0.88);
   border-radius: 8px;
-  border: 1px solid var(--line);
+  border: var(--box-border);
 }
 
 .num { text-align: right; white-space: nowrap; }
@@ -454,8 +451,7 @@ tbody tr:last-child td { border-bottom: none; }
 
 .finding-card {
   background: rgba(255, 255, 255, 0.92);
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--muted);
+  border: var(--box-border);
   border-radius: 6px;
   padding: 10px 12px;
   margin: 0 0 10px;
@@ -463,9 +459,9 @@ tbody tr:last-child td { border-bottom: none; }
   break-inside: avoid;
 }
 
-.finding-card.fail { border-left-color: var(--fail); }
-.finding-card.warn { border-left-color: var(--warn); }
-.finding-card.pass { border-left-color: var(--pass); }
+.finding-card.fail { border-color: rgba(217, 48, 37, 0.35); }
+.finding-card.warn { border-color: rgba(230, 160, 23, 0.4); }
+.finding-card.pass { border-color: rgba(15, 157, 88, 0.35); }
 
 .finding-head {
   display: flex;

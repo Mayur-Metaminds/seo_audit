@@ -133,7 +133,6 @@ export function renderExecutiveSummaryPanel(
   const gradeClass = gradeBadgeClass(percentage);
 
   return `<div class="exec-panel avoid-break">
-    <div class="exec-panel-accent"></div>
     <div class="exec-panel-body">
       <div class="exec-primary">
         <div class="exec-score-block">
