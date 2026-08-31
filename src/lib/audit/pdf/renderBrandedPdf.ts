@@ -99,9 +99,10 @@ export async function renderBrandedPdfReport(
   const merged = await PDFDocument.create();
   const coverDoc = await PDFDocument.load(coverBytes);
   const bodyDoc = await PDFDocument.load(bodyBytes);
-  const coverPages = await merged.copyPages(coverDoc, coverDoc.getPageIndices());
+  // Cover HTML must be a single page — ignore any accidental overflow page.
+  const [coverPage] = await merged.copyPages(coverDoc, [0]);
   const bodyPages = await merged.copyPages(bodyDoc, bodyDoc.getPageIndices());
-  for (const p of coverPages) merged.addPage(p);
+  merged.addPage(coverPage);
   for (const p of bodyPages) merged.addPage(p);
 
   return stampRunningChrome(await merged.save(), meta.headerText);

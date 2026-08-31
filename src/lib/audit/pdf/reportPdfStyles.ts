@@ -4,9 +4,10 @@ export function buildReportPdfStyles(
   assets: Record<ReportAssetKey, string>,
   opts: { cover?: boolean } = {}
 ): string {
-  /* Cover: full-bleed. Body: 20mm top/bottom reserves space for header/footer
-     text stamped with pdf-lib after render (CSS fixed overlays are unreliable). */
-  const pageMargin = opts.cover ? "0" : "0mm 15mm";
+  const isCover = opts.cover === true;
+  /* Body pages inset content via @page padding. Cover must stay exactly one page. */
+  const pagePadding = isCover ? "" : "padding-top: 20mm; padding-bottom: 20mm;";
+  const pageMargin = isCover ? "0" : "0mm 15mm";
 
   return `
 @import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;500;600;700&display=swap");
@@ -38,9 +39,7 @@ html, body {
 @page {
   size: A4;
   margin: ${pageMargin};
-  padding-top:20mm;
-  padding-bottom:20mm;
-  /* Single full-bleed layer on the page box (covers margin + content areas). */
+  ${pagePadding}
   background: url("${assets.pageA}") top center / 210mm 297mm no-repeat;
 }
 
@@ -188,22 +187,26 @@ tbody tr:last-child td { border-bottom: none; }
 
 .cover-page {
   width: 210mm;
-  min-height: 297mm;
+  height: 297mm;
+  max-height: 297mm;
   position: relative;
-  page-break-after: always;
   background: transparent;
   overflow: hidden;
   margin: 0;
   padding: 0;
+  page-break-after: avoid;
+  break-after: avoid-page;
 }
 
 .cover-inner {
-  min-height: 297mm;
-  padding: 22mm 18mm 18mm;
+  height: 100%;
+  max-height: 297mm;
+  padding: 14mm 18mm 16mm;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
+  box-sizing: border-box;
 }
 
 .cover-logo-block {
@@ -211,30 +214,32 @@ tbody tr:last-child td { border-bottom: none; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  margin: 8mm 0 16mm;
+  margin: 0 0 10mm;
+  flex-shrink: 0;
 }
 
 .cover-logo-block img.logo {
-  width: 150px;
-  height: 150px;
+  width: 185px;
+  height: 185px;
   object-fit: contain;
 }
 
 .cover-logo-block img.wordmark {
-  height: 52px;
+  height: 64px;
   width: auto;
   object-fit: contain;
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .cover-main {
-  flex: 1;
+  flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   max-width: 160mm;
   width: 100%;
+  margin-bottom: 8mm;
 }
 
 .cover-main h1 {
@@ -247,7 +252,7 @@ tbody tr:last-child td { border-bottom: none; }
   font-size: 13pt;
   font-weight: 600;
   color: var(--text);
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .cover-meta {
@@ -258,7 +263,8 @@ tbody tr:last-child td { border-bottom: none; }
 
 .cover-footer {
   margin-top: auto;
-  padding-top: 10mm;
+  flex-shrink: 0;
+  padding-top: 8mm;
   border-top: 1px solid var(--line);
   font-size: 9.5pt;
   width: 100%;
