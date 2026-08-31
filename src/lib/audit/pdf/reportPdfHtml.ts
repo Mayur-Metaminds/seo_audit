@@ -3,7 +3,7 @@ import { TOTAL_CHECKPOINTS } from "@/data/framework";
 import type { ReportExportVariant } from "@/lib/audit/reportExport";
 import { gradeLongLabel, gradeShortLabel, reportScorePercentage, useTableForCategory } from "@/lib/audit/reportFormat";
 import { getReportAssetDataUri, type ReportAssetKey } from "@/lib/audit/pdf/assets";
-import { buildReportPdfStyles, buildRunningFooterHtml, buildRunningHeaderHtml } from "@/lib/audit/pdf/reportPdfStyles";
+import { buildReportPdfStyles } from "@/lib/audit/pdf/reportPdfStyles";
 import {
   buildHighestRiskPages,
   buildSiteWideIssueSummary,
@@ -154,8 +154,6 @@ export function buildBodyHtml(
     })
     .join("");
 
-  const meta = getBrandedPdfMeta(report, variant);
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -164,8 +162,6 @@ export function buildBodyHtml(
   <style>${styles}</style>
 </head>
 <body class="report-body">
-  ${buildRunningHeaderHtml(client, meta.variantLabel)}
-  ${buildRunningFooterHtml()}
   <main class="report-main">
   <section class="report-section">
     <h2 class="title-font">${TOTAL_CHECKPOINTS} Points We Check</h2>
@@ -246,5 +242,6 @@ export function getBrandedPdfMeta(report: AuditReport, variant: ReportExportVari
   return {
     client,
     variantLabel: variantLabel(variant === "risk-focused"),
+    headerText: `Metaminds Studio Private Limited | SEO Audit Report (${variantLabel(variant === "risk-focused")}) | ${client}`,
   };
 }

@@ -6,7 +6,15 @@ import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
 import {
   buildBodyHtml,
   buildCoverHtml,
+  getBrandedPdfMeta,
 } from "@/lib/audit/pdf/reportPdfHtml";
+
+const MM = 72 / 25.4;
+const TOP_BAND = 20 * MM;
+const BOTTOM_BAND = 20 * MM;
+const SIDE_MARGIN = 15 * MM;
+const RUNNING_FONT_SIZE = 8;
+const FOOTER_LEFT = "Confidential | Metaminds Studio Private Limited";
 
 async function htmlToPdf(html: string): Promise<Uint8Array> {
   const browser = await chromium.launch({ headless: true });
@@ -20,8 +28,6 @@ async function htmlToPdf(html: string): Promise<Uint8Array> {
     const pdf = await page.pdf({
       format: "A4",
       printBackground: true,
-      // Keep Playwright margins at 0 so @page background fills the sheet.
-      // Content clearance uses @page margin (20mm) in CSS instead.
       margin: { top: "0", bottom: "0", left: "0", right: "0" },
     });
 
@@ -31,26 +37,44 @@ async function htmlToPdf(html: string): Promise<Uint8Array> {
   }
 }
 
-/** Stamp "Page X of Y" in the footer band (skip cover). */
-async function stampPageNumbers(pdfBytes: Uint8Array): Promise<Uint8Array> {
+/** Draw running header/footer into the 20mm bands (skip cover). */
+async function stampRunningChrome(
+  pdfBytes: Uint8Array,
+  headerText: string
+): Promise<Uint8Array> {
   const doc = await PDFDocument.load(pdfBytes);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const pages = doc.getPages();
   const total = pages.length;
-  const muted = rgb(0.36, 0.39, 0.44); // ~#5c6470
+  const muted = rgb(0.36, 0.39, 0.44);
 
   for (let i = 0; i < pages.length; i++) {
-    if (i === 0) continue; // cover has its own footer
+    if (i === 0) continue;
     const page = pages[i];
-    const { width } = page.getSize();
-    const label = `Page ${i + 1} of ${total}`;
-    const size = 8;
-    const textWidth = font.widthOfTextAtSize(label, size);
-    // ~15mm from right, ~7mm from bottom — inside the 20mm footer band
-    page.drawText(label, {
-      x: width - 42.5 - textWidth,
-      y: 20,
-      size,
+    const { width, height } = page.getSize();
+
+    page.drawText(headerText, {
+      x: SIDE_MARGIN,
+      y: height - TOP_BAND + 14,
+      size: RUNNING_FONT_SIZE,
+      font,
+      color: muted,
+    });
+
+    page.drawText(FOOTER_LEFT, {
+      x: SIDE_MARGIN,
+      y: BOTTOM_BAND - 14,
+      size: RUNNING_FONT_SIZE,
+      font,
+      color: muted,
+    });
+
+    const pageLabel = `Page ${i + 1} of ${total}`;
+    const labelWidth = font.widthOfTextAtSize(pageLabel, RUNNING_FONT_SIZE);
+    page.drawText(pageLabel, {
+      x: width - SIDE_MARGIN - labelWidth,
+      y: BOTTOM_BAND - 14,
+      size: RUNNING_FONT_SIZE,
       font,
       color: muted,
     });
@@ -65,6 +89,7 @@ export async function renderBrandedPdfReport(
 ): Promise<Uint8Array> {
   const allPages = report.pageResults;
   const data = variant === "risk-focused" ? buildRiskFocusedReport(report) : report;
+  const meta = getBrandedPdfMeta(data, variant);
 
   const [coverBytes, bodyBytes] = await Promise.all([
     htmlToPdf(buildCoverHtml(data, variant)),
@@ -79,5 +104,5 @@ export async function renderBrandedPdfReport(
   for (const p of coverPages) merged.addPage(p);
   for (const p of bodyPages) merged.addPage(p);
 
-  return stampPageNumbers(await merged.save());
+  return stampRunningChrome(await merged.save(), meta.headerText);
 }

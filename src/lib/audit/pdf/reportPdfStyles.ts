@@ -4,9 +4,8 @@ export function buildReportPdfStyles(
   assets: Record<ReportAssetKey, string>,
   opts: { cover?: boolean } = {}
 ): string {
-  /* Cover: full-bleed. Body: 20mm top/bottom + 15mm sides so content clears
-     fixed header/footer on EVERY page. @page background still paints the
-     full sheet (including those bands) — unlike Playwright PDF margins. */
+  /* Cover: full-bleed. Body: 20mm top/bottom reserves space for header/footer
+     text stamped with pdf-lib after render (CSS fixed overlays are unreliable). */
   const pageMargin = opts.cover ? "0" : "20mm 15mm";
 
   return `
@@ -60,41 +59,9 @@ body.cover-body {
   padding: 0;
 }
 
-/* Content inset comes from @page margin (per page). No extra body padding. */
+/* Content inset comes from @page margin (per page). Header/footer drawn via pdf-lib. */
 body.report-body {
   padding: 0;
-}
-
-/* Fixed header/footer sit in the 20mm bands — transparent over @page bg.
-   Negative offsets pull them into the @page margin (Chromium positions
-   fixed elements relative to the content box). */
-.print-header {
-  position: fixed;
-  top: -16mm;
-  left: 0;
-  right: 0;
-  height: 14mm;
-  padding: 4mm 0 0;
-  font-size: 7.5pt;
-  color: var(--muted);
-  background: transparent;
-  z-index: 1000;
-}
-
-.print-footer {
-  position: fixed;
-  bottom: -16mm;
-  left: 0;
-  right: 0;
-  height: 14mm;
-  padding: 0 0 4mm;
-  font-size: 7.5pt;
-  color: var(--muted);
-  background: transparent;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  z-index: 1000;
 }
 
 h1, h2, h3, h4, .title-font {
@@ -561,11 +528,3 @@ tfoot tr td {
 `;
 }
 
-export function buildRunningHeaderHtml(clientLabel: string, variantLabel: string): string {
-  return `<div class="print-header"><span>Metaminds Studio Private Limited | SEO Audit Report (${variantLabel}) | ${clientLabel}</span></div>`;
-}
-
-export function buildRunningFooterHtml(): string {
-  /* Page numbers are stamped with pdf-lib after merge (CSS counters are unreliable in Chromium PDF). */
-  return `<div class="print-footer"><span>Confidential | Metaminds Studio Private Limited</span><span class="page-num-slot"></span></div>`;
-}
