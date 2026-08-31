@@ -1,6 +1,11 @@
 import type { AuditReport } from "@/types/audit.types";
 import { TOTAL_CHECKPOINTS } from "@/data/framework";
 import type { ReportExportVariant } from "@/lib/audit/reportExport";
+import {
+  getExportVariantMeta,
+  pdfVariantKey,
+  shouldIncludeRecommendations,
+} from "@/lib/audit/exportVariants";
 import { gradeLongLabel, gradeShortLabel, reportScorePercentage, useTableForCategory } from "@/lib/audit/reportFormat";
 import { getReportAssetDataUri, type ReportAssetKey } from "@/lib/audit/pdf/assets";
 import { buildReportPdfStyles } from "@/lib/audit/pdf/reportPdfStyles";
@@ -38,7 +43,7 @@ function loadAssets(): Record<ReportAssetKey, string> {
 
 export function buildCoverHtml(report: AuditReport, variant: ReportExportVariant): string {
   const assets = loadAssets();
-  const isRisk = variant === "risk-focused";
+  const vKey = pdfVariantKey(variant);
   const client = clientLabelFromDomain(report.domain);
   const date = formatReportDate(report.completedAt || report.startedAt);
   const styles = buildReportPdfStyles(assets, { cover: true });
@@ -59,9 +64,9 @@ export function buildCoverHtml(report: AuditReport, variant: ReportExportVariant
       </div>
       <div class="cover-main">
         <h1>SEO Audit Report</h1>
-        <p class="cover-subtitle">${esc(variantSubtitle(isRisk, report.domain))}</p>
+        <p class="cover-subtitle">${esc(variantSubtitle(vKey, report.domain))}</p>
         <p class="cover-meta">
-          ${esc(report.url)} · ${report.pagesAudited} pages · ${TOTAL_CHECKPOINTS} Points We Check · ${esc(variantScopeTags(isRisk))}
+          ${esc(report.url)} · ${report.pagesAudited} pages · ${TOTAL_CHECKPOINTS} Points We Check · ${esc(variantScopeTags(vKey))}
         </p>
       </div>
       <div class="cover-footer">
@@ -80,7 +85,9 @@ export function buildBodyHtml(
   allPageResults = report.pageResults
 ): string {
   const assets = loadAssets();
-  const isRisk = variant === "risk-focused";
+  const meta = getExportVariantMeta(variant);
+  const vKey = pdfVariantKey(variant);
+  const includeRecommendations = shouldIncludeRecommendations(variant);
   const client = clientLabelFromDomain(report.domain);
   const date = formatReportDate(report.completedAt || report.startedAt);
   const percentage = reportScorePercentage(report);
@@ -88,11 +95,14 @@ export function buildBodyHtml(
   const gradeShort = gradeShortLabel(percentage);
   const styles = buildReportPdfStyles(assets, { cover: false });
 
-  const checklistIntro = isRisk
-    ? `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. The tables below are the full checklist used on ${report.domain}. This risk-focused report then isolates the failing and warning items.`
-    : `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. The tables below are the full checklist used on ${report.domain}.`;
+  const checklistIntro = meta.findingsOnly
+    ? `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. This report lists risk findings only — no recommendations or fix guidance.`
+    : meta.isRisk
+      ? `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. The tables below are the full checklist used on ${report.domain}. This risk-focused report then isolates the failing and warning items.`
+      : `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. The tables below are the full checklist used on ${report.domain}.`;
 
   const categorySectionStart = 4;
+  const renderOpts = { includeRecommendations };
   const detailedSections = report.categoryScores
     .map((cat, idx) =>
       renderDetailedCategorySection(
@@ -100,7 +110,8 @@ export function buildBodyHtml(
         cat.label,
         `Findings from the ${cat.label.toLowerCase()} category across ${report.pagesAudited} audited page(s).`,
         cat.checks,
-        useTableForCategory(cat.category)
+        useTableForCategory(cat.category),
+        renderOpts
       )
     )
     .join("");
@@ -154,6 +165,17 @@ export function buildBodyHtml(
     })
     .join("");
 
+  const execIntro = meta.findingsOnly
+    ? `Risk findings snapshot for ${report.url}: issues only, no recommendations.`
+    : meta.isRisk
+      ? `Risk-focused snapshot for ${report.url}: crawlability, speed, rendering and content gaps.`
+      : `Full audit snapshot for ${report.url}.`;
+
+  const priorityTitle = meta.findingsOnly ? "Priority Findings" : "Priority Issues for Developers";
+  const priorityIntro = meta.findingsOnly
+    ? "Failures and warnings that most affect crawl, indexation, speed and AI visibility."
+    : "The developer-facing failures and warnings that most suppress crawl, indexation, speed and AI visibility.";
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -176,9 +198,9 @@ export function buildBodyHtml(
 
   <section class="report-section section-start">
     <h2 class="section-num">1. Executive Summary</h2>
-    <p class="section-intro">${esc(isRisk ? `Risk-focused snapshot for ${report.url}: crawlability, speed, rendering and content gaps.` : `Full audit snapshot for ${report.url}.`)}</p>
+    <p class="section-intro">${esc(execIntro)}</p>
     ${renderExecutiveSummaryPanel(report, percentage, grade, gradeShort)}
-    <p>${esc(executiveNarrative(report, isRisk))}</p>
+    <p>${esc(executiveNarrative(report, vKey))}</p>
     <div class="table-panel metrics-table"><table>
       <thead><tr><th>Metric</th><th>Value</th></tr></thead>
       <tbody>
@@ -191,8 +213,8 @@ export function buildBodyHtml(
   </section>
 
   <section class="report-section section-start">
-    <h2 class="section-num">2. Priority Issues for Developers</h2>
-    <p class="section-intro">The developer-facing failures and warnings that most suppress crawl, indexation, speed and AI visibility.</p>
+    <h2 class="section-num">2. ${priorityTitle}</h2>
+    <p class="section-intro">${esc(priorityIntro)}</p>
     <div class="table-panel"><table>
       <thead><tr><th>Issue</th><th>Description</th></tr></thead>
       <tbody>${renderPriorityIssueRows(report)}</tbody>
@@ -201,10 +223,10 @@ export function buildBodyHtml(
 
   <section class="report-section section-start">
     <h2 class="section-num">3. Category Breakdown</h2>
-    <p class="section-intro">${isRisk ? "In-scope category scores from the 90-check Metaminds SEO framework." : "Category scores from the full Metaminds SEO framework."}</p>
+    <p class="section-intro">${meta.isRisk ? "In-scope category scores from the 90-check Metaminds SEO framework." : "Category scores from the full Metaminds SEO framework."}</p>
     <div class="table-panel"><table>
       <thead><tr><th>Category</th><th>Score</th><th>Max</th><th>%</th><th>Status</th></tr></thead>
-      <tbody>${renderCategoryBreakdownRows(report, isRisk)}</tbody>
+      <tbody>${renderCategoryBreakdownRows(report, meta.isRisk)}</tbody>
     </table></div>
   </section>
 
@@ -239,9 +261,10 @@ export function buildBodyHtml(
 
 export function getBrandedPdfMeta(report: AuditReport, variant: ReportExportVariant) {
   const client = clientLabelFromDomain(report.domain);
+  const label = variantLabel(pdfVariantKey(variant));
   return {
     client,
-    variantLabel: variantLabel(variant === "risk-focused"),
-    headerText: `Metaminds Studio Private Limited | SEO Audit Report (${variantLabel(variant === "risk-focused")}) | ${client}`,
+    variantLabel: label,
+    headerText: `Metaminds Studio Private Limited | SEO Audit Report (${label}) | ${client}`,
   };
 }

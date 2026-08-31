@@ -1,7 +1,12 @@
 import type { AuditReport } from "@/types/audit.types";
 import { TOTAL_CHECKPOINTS } from "@/data/framework";
 import { renderCheckpointCatalogBody } from "@/lib/audit/checkpointCatalog";
-import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
+import {
+  getExportVariantMeta,
+  prepareReportForExport,
+  shouldIncludeRecommendations,
+  type ReportExportVariant,
+} from "@/lib/audit/exportVariants";
 import {
   SECTION_RULE,
   buildRecommendedActions,
@@ -14,13 +19,13 @@ import {
   useTableForCategory,
 } from "@/lib/audit/reportFormat";
 
-export type ReportExportVariant = "full" | "risk-focused";
+export type { ReportExportVariant } from "@/lib/audit/exportVariants";
 
 export function generateMarkdownReport(
   report: AuditReport,
   variant: ReportExportVariant = "full"
 ): string {
-  const data = variant === "risk-focused" ? buildRiskFocusedReport(report) : report;
+  const data = prepareReportForExport(report, variant);
   return renderMarkdownReport(data, variant);
 }
 
@@ -28,15 +33,27 @@ export function generateRiskFocusedMarkdownReport(report: AuditReport): string {
   return generateMarkdownReport(report, "risk-focused");
 }
 
+export function generateRiskFindingsMarkdownReport(report: AuditReport): string {
+  return generateMarkdownReport(report, "risk-findings-only");
+}
+
 function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant): string {
+  const meta = getExportVariantMeta(variant);
+  const includeRecommendations = shouldIncludeRecommendations(variant);
   const percentage = reportScorePercentage(report);
   const gradeShort = gradeShortLabel(percentage);
-  const isRisk = variant === "risk-focused";
 
-  const title = isRisk ? "# SEO Audit Report — Risk-Focused View" : "# SEO Audit Report";
-  const auditLabel = isRisk
-    ? `Metaminds SEO Check — risk-focused view (${TOTAL_CHECKPOINTS}-check framework)`
-    : `Metaminds SEO Check (${TOTAL_CHECKPOINTS} checkpoints)`;
+  const title = meta.findingsOnly
+    ? "# SEO Audit Report — Risk Findings"
+    : meta.isRisk
+      ? "# SEO Audit Report — Risk-Focused View"
+      : "# SEO Audit Report";
+
+  const auditLabel = meta.findingsOnly
+    ? `Metaminds SEO Check — risk findings only (${TOTAL_CHECKPOINTS}-check framework)`
+    : meta.isRisk
+      ? `Metaminds SEO Check — risk-focused view (${TOTAL_CHECKPOINTS}-check framework)`
+      : `Metaminds SEO Check (${TOTAL_CHECKPOINTS} checkpoints)`;
 
   let md = `${title}\n\n`;
   md += `**URL:** ${report.url}  \n`;
@@ -65,7 +82,7 @@ function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant)
 
   md += `**Scoring basis:** ${report.overallScore} points earned / ${report.maxScore} applicable points = **${percentage}%**\n`;
 
-  if (!isRisk && report.summary.strengths.length > 0) {
+  if (!meta.isRisk && report.summary.strengths.length > 0) {
     md += `\n### Strengths\n\n`;
     for (const strength of report.summary.strengths.slice(0, 10)) {
       md += `- ${strength}\n`;
@@ -86,7 +103,7 @@ function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant)
 
   if (report.summary.topIssues.length > 0) {
     md += SECTION_RULE;
-    md += `## Priority Findings\n\n`;
+    md += meta.findingsOnly ? `## Priority Findings\n\n` : `## Priority Findings\n\n`;
     report.summary.topIssues.slice(0, 12).forEach((issue, i) => {
       md += `${formatPriorityFinding(issue, i + 1)}\n`;
     });
@@ -94,13 +111,13 @@ function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant)
   }
 
   md += SECTION_RULE;
-  md += `## Category Breakdown${isRisk ? " (in scope)" : ""}\n\n`;
+  md += `## Category Breakdown${meta.isRisk ? " (in scope)" : ""}\n\n`;
   md += `| Category | Score | Max | % |\n|----------|------:|----:|--:|\n`;
   for (const cat of report.categoryScores) {
     md += `| ${cat.label} | ${cat.score} | ${cat.maxScore} | ${cat.percentage}% |\n`;
   }
-  if (isRisk) {
-    md += `| **Total${isRisk ? " (risk scope)" : ""}** | **${report.overallScore}** | **${report.maxScore}** | **${percentage}%** |\n`;
+  if (meta.isRisk) {
+    md += `| **Total${meta.isRisk ? " (risk scope)" : ""}** | **${report.overallScore}** | **${report.maxScore}** | **${percentage}%** |\n`;
   }
   md += `\n`;
 
@@ -114,7 +131,7 @@ function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant)
       md += renderCategoryTableMarkdown(cat.category, cat.checks, cat.score, cat.maxScore);
     } else {
       for (const check of cat.checks) {
-        md += renderCheckDetailMarkdown(check);
+        md += renderCheckDetailMarkdown(check, { includeRecommendations });
       }
       if (cat.maxScore > 0) {
         md += `**Category total:** ${cat.score} / ${cat.maxScore} (${cat.percentage}%)\n\n`;
@@ -128,20 +145,27 @@ function renderMarkdownReport(report: AuditReport, variant: ReportExportVariant)
   const perPageRows = pagesWithIssues.length > 0 ? pagesWithIssues : report.pageResults;
 
   md += `## Per-Page Summary\n\n`;
-  md += renderPerPageSummaryMarkdown(perPageRows, isRisk ? 50 : 100);
+  md += renderPerPageSummaryMarkdown(perPageRows, meta.isRisk ? 50 : 100);
 
-  const actions = buildRecommendedActions(report);
-  if (actions.length > 0) {
-    md += SECTION_RULE;
-    md += `## Recommended actions (priority order)\n\n`;
-    actions.forEach((action, i) => {
-      md += `${i + 1}. ${action}  \n`;
-    });
-    md += `\n`;
+  if (includeRecommendations) {
+    const actions = buildRecommendedActions(report);
+    if (actions.length > 0) {
+      md += SECTION_RULE;
+      md += `## Recommended actions (priority order)\n\n`;
+      actions.forEach((action, i) => {
+        md += `${i + 1}. ${action}  \n`;
+      });
+      md += `\n`;
+    }
   }
 
   md += SECTION_RULE;
-  md += `*Generated by Metaminds SEO Check${isRisk ? " — risk-focused view" : ""}.*\n`;
+  const footerNote = meta.findingsOnly
+    ? " — risk findings only (no recommendations)"
+    : meta.isRisk
+      ? " — risk-focused view"
+      : "";
+  md += `*Generated by Metaminds SEO Check${footerNote}.*\n`;
 
   return md;
 }

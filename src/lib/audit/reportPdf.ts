@@ -12,3 +12,7 @@ export async function generatePdfReport(
 export async function generateRiskFocusedPdfReport(report: AuditReport): Promise<Uint8Array> {
   return generatePdfReport(report, "risk-focused");
 }
+
+export async function generateRiskFindingsPdfReport(report: AuditReport): Promise<Uint8Array> {
+  return generatePdfReport(report, "risk-findings-only");
+}

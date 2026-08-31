@@ -72,16 +72,20 @@ export function checkpointShortLabel(checkpointId: number): string {
   return `#${checkpointId} ${short}`;
 }
 
-export function renderCheckDetailMarkdown(check: CheckResult): string {
+export function renderCheckDetailMarkdown(
+  check: CheckResult,
+  opts: { includeRecommendations?: boolean } = {}
+): string {
   const cp = FRAMEWORK_CHECKPOINTS.find((f) => f.id === check.checkpointId);
   const icon = statusIcon(check.status);
+  const includeRecommendations = opts.includeRecommendations !== false;
 
   let md = `#### ${icon} #${check.checkpointId}: ${cp?.name || "Check"}\n\n`;
   md += `- **Status:** ${check.status.toUpperCase()}  \n`;
   md += `- **Score:** ${check.score} / ${check.maxScore}  \n`;
   md += `- **Finding:** ${check.message}  \n`;
 
-  if (check.recommendation) {
+  if (includeRecommendations && check.recommendation) {
     md += `- **Recommendation:** ${check.recommendation}  \n`;
   }
 

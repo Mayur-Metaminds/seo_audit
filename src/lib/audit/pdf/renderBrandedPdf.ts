@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import type { AuditReport } from "@/types/audit.types";
 import type { ReportExportVariant } from "@/lib/audit/reportExport";
-import { buildRiskFocusedReport } from "@/lib/audit/riskFocusedReport";
+import { prepareReportForExport } from "@/lib/audit/exportVariants";
 import {
   buildBodyHtml,
   buildCoverHtml,
@@ -88,7 +88,7 @@ export async function renderBrandedPdfReport(
   variant: ReportExportVariant = "full"
 ): Promise<Uint8Array> {
   const allPages = report.pageResults;
-  const data = variant === "risk-focused" ? buildRiskFocusedReport(report) : report;
+  const data = prepareReportForExport(report, variant);
   const meta = getBrandedPdfMeta(data, variant);
 
   const [coverBytes, bodyBytes] = await Promise.all([

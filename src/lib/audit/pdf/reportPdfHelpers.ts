@@ -207,13 +207,17 @@ export function renderCategoryBreakdownRows(report: AuditReport, isRisk: boolean
   </tr>`;
 }
 
-export function renderFindingCard(check: CheckResult): string {
+export function renderFindingCard(
+  check: CheckResult,
+  opts: { includeRecommendations?: boolean } = {}
+): string {
   const cp = checkpointById(check.checkpointId);
   const status = check.status.toUpperCase();
   const priority = cp?.priority || "medium";
+  const includeRecommendations = opts.includeRecommendations !== false;
 
   let body = `<p class="finding-body"><strong>Finding:</strong> ${esc(check.message)}</p>`;
-  if (check.recommendation) {
+  if (includeRecommendations && check.recommendation) {
     body += `<p class="finding-body"><strong>Recommendation:</strong> ${esc(check.recommendation)}</p>`;
   }
   if (check.evidence?.length) {
@@ -239,7 +243,8 @@ export function renderDetailedCategorySection(
   catLabel: string,
   intro: string,
   checks: CheckResult[],
-  useTable: boolean
+  useTable: boolean,
+  opts: { includeRecommendations?: boolean } = {}
 ): string {
   let inner = "";
   if (useTable) {
@@ -257,7 +262,7 @@ export function renderDetailedCategorySection(
         })
         .join("")}</tbody></table></div>`;
   } else {
-    inner = checks.map(renderFindingCard).join("");
+    inner = checks.map((check) => renderFindingCard(check, opts)).join("");
   }
 
   return `<section class="report-section section-start">
@@ -345,24 +350,39 @@ export function groupPagesBySection(pages: PageAuditResult[]): Array<{ title: st
     .map((title) => ({ title, pages: groups.get(title)! }));
 }
 
-export function executiveNarrative(report: AuditReport, isRisk: boolean): string {
+export function executiveNarrative(
+  report: AuditReport,
+  variant: "full" | "risk" | "findings"
+): string {
   const top = report.summary.topIssues.slice(0, 3).map((i) => i.replace(/^#\d+\s+/, "")).join("; ");
-  const scope = isRisk ? "risk-focused view" : "full technical audit";
+  const scope =
+    variant === "findings"
+      ? "risk findings report"
+      : variant === "risk"
+        ? "risk-focused view"
+        : "full technical audit";
   return `This ${scope} of the Metaminds SEO Check (${TOTAL_CHECKPOINTS}-check framework) for ${report.url}, dated ${formatReportDate(report.completedAt || report.startedAt)}, summarises crawlability, speed, rendering and content signals across ${report.pagesAudited} audited page(s). Priority gaps include: ${top || "see detailed findings below"}.`;
 }
 
-export function variantSubtitle(isRisk: boolean, domain: string): string {
-  return isRisk
+export function variantSubtitle(
+  variant: "full" | "risk" | "findings",
+  domain: string
+): string {
+  if (variant === "findings") {
+    return `Risk Findings Report for ${domain}`;
+  }
+  return variant === "risk"
     ? `Risk-Focused Technical & Content Analysis for ${domain}`
     : `Full Technical & Content Analysis for ${domain}`;
 }
 
-export function variantScopeTags(isRisk: boolean): string {
-  return isRisk
-    ? "Crawlability · CSR / SSR · Core Web Vitals · AEO / GEO"
-    : "Crawlability · On-Page · Architecture · Speed · Security · E-E-A-T · AEO / GEO";
+export function variantScopeTags(variant: "full" | "risk" | "findings"): string {
+  return variant === "full"
+    ? "Crawlability · On-Page · Architecture · Speed · Security · E-E-A-T · AEO / GEO"
+    : "Crawlability · CSR / SSR · Core Web Vitals · AEO / GEO";
 }
 
-export function variantLabel(isRisk: boolean): string {
-  return isRisk ? "Risk-Focused" : "Full Audit";
+export function variantLabel(variant: "full" | "risk" | "findings"): string {
+  if (variant === "findings") return "Risk Findings";
+  return variant === "risk" ? "Risk-Focused" : "Full Audit";
 }

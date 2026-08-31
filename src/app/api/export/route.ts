@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import type { AuditReport } from "@/types/audit.types";
-import {
-  generateMarkdownReport,
-  generateRiskFocusedMarkdownReport,
-  type ReportExportVariant,
-} from "@/lib/audit/reportExport";
-import { generatePdfReport, generateRiskFocusedPdfReport } from "@/lib/audit/reportPdf";
+import { getExportVariantMeta } from "@/lib/audit/exportVariants";
+import { generateMarkdownReport, type ReportExportVariant } from "@/lib/audit/reportExport";
+import { generateDocxReport } from "@/lib/audit/reportDocx";
+import { generatePdfReport } from "@/lib/audit/reportPdf";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -22,17 +20,14 @@ export async function POST(request: Request) {
     }
 
     const dateStr = new Date().toISOString().slice(0, 10);
-    const nameSuffix = variant === "risk-focused" ? "risk-focused" : "full";
+    const nameSuffix = getExportVariantMeta(variant).fileSuffix;
 
     if (format === "json") {
       return NextResponse.json(report);
     }
 
     if (format === "markdown" || format === "md") {
-      const markdown =
-        variant === "risk-focused"
-          ? generateRiskFocusedMarkdownReport(report)
-          : generateMarkdownReport(report);
+      const markdown = generateMarkdownReport(report, variant);
       return new NextResponse(markdown, {
         headers: {
           "Content-Type": "text/markdown; charset=utf-8",
@@ -41,10 +36,18 @@ export async function POST(request: Request) {
       });
     }
 
-    const pdf =
-      variant === "risk-focused"
-        ? await generateRiskFocusedPdfReport(report)
-        : await generatePdfReport(report);
+    if (format === "docx") {
+      const docx = await generateDocxReport(report, variant);
+      return new NextResponse(new Uint8Array(docx), {
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "Content-Disposition": `attachment; filename="seo-audit-${report.domain}-${nameSuffix}-${dateStr}.docx"`,
+        },
+      });
+    }
+
+    const pdf = await generatePdfReport(report, variant);
     return new NextResponse(new Uint8Array(pdf), {
       headers: {
         "Content-Type": "application/pdf",
