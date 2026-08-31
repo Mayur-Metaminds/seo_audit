@@ -6,7 +6,7 @@ export function buildReportPdfStyles(
 ): string {
   /* Cover: full-bleed. Body: 20mm top/bottom reserves space for header/footer
      text stamped with pdf-lib after render (CSS fixed overlays are unreliable). */
-  const pageMargin = opts.cover ? "0" : "20mm 15mm";
+  const pageMargin = opts.cover ? "0" : "0mm 15mm";
 
   return `
 @import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;500;600;700&display=swap");
@@ -38,7 +38,10 @@ html, body {
 @page {
   size: A4;
   margin: ${pageMargin};
-  background: #ebe4f3 url("${assets.pageA}") top center / 210mm 297mm no-repeat;
+  padding-top:20mm;
+  padding-bottom:20mm;
+  /* Single full-bleed layer on the page box (covers margin + content areas). */
+  background: url("${assets.pageA}") top center / 210mm 297mm no-repeat;
 }
 
 html {
