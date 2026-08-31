@@ -9,6 +9,7 @@ import {
 import { gradeLongLabel, gradeShortLabel, reportScorePercentage, useTableForCategory } from "@/lib/audit/reportFormat";
 import { getReportAssetDataUri, type ReportAssetKey } from "@/lib/audit/pdf/assets";
 import { buildReportPdfStyles } from "@/lib/audit/pdf/reportPdfStyles";
+import { buildDocxReportStyles } from "@/lib/audit/pdf/reportDocxStyles";
 import {
   buildHighestRiskPages,
   buildSiteWideIssueSummary,
@@ -41,22 +42,17 @@ function loadAssets(): Record<ReportAssetKey, string> {
   };
 }
 
-export function buildCoverHtml(report: AuditReport, variant: ReportExportVariant): string {
-  const assets = loadAssets();
+function renderCoverSection(
+  report: AuditReport,
+  variant: ReportExportVariant,
+  assets: Record<ReportAssetKey, string>,
+  className = "cover-page"
+): string {
   const vKey = pdfVariantKey(variant);
   const client = clientLabelFromDomain(report.domain);
   const date = formatReportDate(report.completedAt || report.startedAt);
-  const styles = buildReportPdfStyles(assets, { cover: true });
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>SEO Audit Report — ${esc(client)}</title>
-  <style>${styles}</style>
-</head>
-<body class="cover-body">
-  <section class="cover-page">
+  return `<section class="${className}">
     <div class="cover-inner">
       <div class="cover-logo-block">
         <img class="logo" src="${assets.logo}" alt="Metaminds Studio" />
@@ -74,26 +70,40 @@ export function buildCoverHtml(report: AuditReport, variant: ReportExportVariant
         <p><strong>Prepared by</strong> Metaminds Studio Private Limited · Thane · ${esc(date)}</p>
       </div>
     </div>
-  </section>
+  </section>`;
+}
+
+export function buildCoverHtml(report: AuditReport, variant: ReportExportVariant): string {
+  const assets = loadAssets();
+  const client = clientLabelFromDomain(report.domain);
+  const styles = buildReportPdfStyles(assets, { cover: true });
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SEO Audit Report — ${esc(client)}</title>
+  <style>${styles}</style>
+</head>
+<body class="cover-body">
+  ${renderCoverSection(report, variant, assets)}
 </body>
 </html>`;
 }
 
-export function buildBodyHtml(
+function renderReportMainContent(
   report: AuditReport,
   variant: ReportExportVariant,
-  allPageResults = report.pageResults
+  allPageResults: AuditReport["pageResults"],
+  mainClassName = "report-main"
 ): string {
-  const assets = loadAssets();
   const meta = getExportVariantMeta(variant);
   const vKey = pdfVariantKey(variant);
   const includeRecommendations = shouldIncludeRecommendations(variant);
-  const client = clientLabelFromDomain(report.domain);
   const date = formatReportDate(report.completedAt || report.startedAt);
   const percentage = reportScorePercentage(report);
   const grade = gradeLongLabel(percentage);
   const gradeShort = gradeShortLabel(percentage);
-  const styles = buildReportPdfStyles(assets, { cover: false });
 
   const checklistIntro = meta.findingsOnly
     ? `Every Metaminds SEO audit runs the same ${TOTAL_CHECKPOINTS}-point framework. This report lists risk findings only — no recommendations or fix guidance.`
@@ -176,15 +186,8 @@ export function buildBodyHtml(
     ? "Failures and warnings that most affect crawl, indexation, speed and AI visibility."
     : "The developer-facing failures and warnings that most suppress crawl, indexation, speed and AI visibility.";
 
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>SEO Audit Report — ${esc(client)}</title>
-  <style>${styles}</style>
-</head>
-<body class="report-body">
-  <main class="report-main">
+  return `
+  <main class="${mainClassName}">
   <section class="report-section">
     <h2 class="title-font">${TOTAL_CHECKPOINTS} Points We Check</h2>
     <p class="lead">The full Metaminds SEO Check: ${TOTAL_CHECKPOINTS} checkpoints across crawlability, on-page, architecture, speed, assets, security, E-E-A-T and AEO/GEO.</p>
@@ -254,7 +257,51 @@ export function buildBodyHtml(
     <p class="section-intro">HTTP status, TTFB and issue counts for audited URLs. The crawl audited ${report.pagesAudited} URL(s).</p>
     ${perPageSections || `<p class="muted">No per-page results recorded.</p>`}
   </section>
-  </main>
+  </main>`;
+}
+
+export function buildBodyHtml(
+  report: AuditReport,
+  variant: ReportExportVariant,
+  allPageResults = report.pageResults
+): string {
+  const assets = loadAssets();
+  const client = clientLabelFromDomain(report.domain);
+  const styles = buildReportPdfStyles(assets, { cover: false });
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SEO Audit Report — ${esc(client)}</title>
+  <style>${styles}</style>
+</head>
+<body class="report-body">
+  ${renderReportMainContent(report, variant, allPageResults)}
+</body>
+</html>`;
+}
+
+/** Same branded HTML as PDF (cover + body) for DOCX conversion. */
+export function buildBrandedReportHtml(
+  report: AuditReport,
+  variant: ReportExportVariant,
+  allPageResults = report.pageResults
+): string {
+  const assets = loadAssets();
+  const client = clientLabelFromDomain(report.domain);
+  const styles = buildDocxReportStyles();
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>SEO Audit Report — ${esc(client)}</title>
+  <style>${styles}</style>
+</head>
+<body class="docx-body">
+  ${renderCoverSection(report, variant, assets, "cover-page docx-cover")}
+  ${renderReportMainContent(report, variant, allPageResults, "report-main docx-body-main")}
 </body>
 </html>`;
 }

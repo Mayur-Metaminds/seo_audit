@@ -1,191 +1,92 @@
-import {
-  Document,
-  HeadingLevel,
-  Packer,
-  Paragraph,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from "docx";
+import HTMLtoDOCX from "@turbodocx/html-to-docx";
 import type { AuditReport } from "@/types/audit.types";
-import { generateMarkdownReport, type ReportExportVariant } from "@/lib/audit/reportExport";
+import type { ReportExportVariant } from "@/lib/audit/reportExport";
+import { prepareReportForExport } from "@/lib/audit/exportVariants";
+import {
+  buildBrandedReportHtml,
+  getBrandedPdfMeta,
+} from "@/lib/audit/pdf/reportPdfHtml";
+import { esc } from "@/lib/audit/pdf/reportPdfHelpers";
+import { prepareHtmlForDocx, patchDocxPageBackground } from "@/lib/audit/pdf/reportDocxPrepare";
 
-function parseInlineRuns(text: string): TextRun[] {
-  const runs: TextRun[] = [];
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
-  for (const part of parts) {
-    if (!part) continue;
-    if (part.startsWith("**") && part.endsWith("**")) {
-      runs.push(new TextRun({ text: part.slice(2, -2), bold: true }));
-    } else {
-      runs.push(new TextRun({ text: part }));
-    }
-  }
-  return runs.length > 0 ? runs : [new TextRun({ text })];
+const MM_TO_TWIP = 1440 / 25.4;
+const TOP_BOTTOM_MARGIN = Math.round(20 * MM_TO_TWIP);
+const SIDE_MARGIN = Math.round(15 * MM_TO_TWIP);
+const A4_WIDTH = Math.round(210 * MM_TO_TWIP);
+const A4_HEIGHT = Math.round(297 * MM_TO_TWIP);
+
+const FOOTER_STYLE =
+  "font-family: Calibri, Arial, sans-serif; font-size: 8pt; color: #5c636e; margin: 0;";
+
+function buildDocxHeaderHtml(headerText: string): string {
+  return `<p style="${FOOTER_STYLE}">${esc(headerText)}</p>`;
 }
 
-function parseTableRow(line: string): string[] {
-  return line
-    .split("|")
-    .map((c) => c.trim())
-    .filter((_, i, arr) => i > 0 && i < arr.length - 1);
+function buildDocxFooterHtml(): string {
+  return `<table style="width: 100%; border: none; border-collapse: collapse;">
+    <tr>
+      <td style="${FOOTER_STYLE} border: none; padding: 0;">Confidential | Metaminds Studio Private Limited</td>
+      <td style="${FOOTER_STYLE} border: none; padding: 0; text-align: right;"></td>
+    </tr>
+  </table>`;
 }
 
-function isTableSeparator(line: string): boolean {
-  return /^\|[\s\-:|]+\|$/.test(line.trim());
-}
-
-function markdownToDocument(markdown: string): Document {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  const children: (Paragraph | Table)[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      i++;
-      continue;
-    }
-
-    if (trimmed === "---") {
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-      const headerCells = parseTableRow(trimmed);
-      i++;
-      if (i < lines.length && isTableSeparator(lines[i])) i++;
-
-      const rows: TableRow[] = [
-        new TableRow({
-          children: headerCells.map(
-            (cell) =>
-              new TableCell({
-                width: { size: 100 / Math.max(headerCells.length, 1), type: WidthType.PERCENTAGE },
-                children: [new Paragraph({ children: [new TextRun({ text: cell, bold: true })] })],
-              })
-          ),
-        }),
-      ];
-
-      while (i < lines.length && lines[i].trim().startsWith("|")) {
-        const cells = parseTableRow(lines[i].trim());
-        if (cells.length > 0) {
-          rows.push(
-            new TableRow({
-              children: cells.map(
-                (cell) =>
-                  new TableCell({
-                    width: { size: 100 / Math.max(cells.length, 1), type: WidthType.PERCENTAGE },
-                    children: [new Paragraph({ children: parseInlineRuns(cell.replace(/`/g, "")) })],
-                  })
-              ),
-            })
-          );
-        }
-        i++;
-      }
-
-      children.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }));
-      children.push(new Paragraph({ text: "" }));
-      continue;
-    }
-
-    if (trimmed.startsWith("#### ")) {
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_4,
-          children: parseInlineRuns(trimmed.slice(5)),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("### ")) {
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_3,
-          children: parseInlineRuns(trimmed.slice(4)),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("## ")) {
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_2,
-          children: parseInlineRuns(trimmed.slice(3)),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("# ")) {
-      children.push(
-        new Paragraph({
-          heading: HeadingLevel.HEADING_1,
-          children: parseInlineRuns(trimmed.slice(2)),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("- ")) {
-      children.push(
-        new Paragraph({
-          bullet: { level: 0 },
-          children: parseInlineRuns(trimmed.slice(2)),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (/^\d+\.\s/.test(trimmed)) {
-      children.push(
-        new Paragraph({
-          children: parseInlineRuns(trimmed.replace(/^\d+\.\s/, "")),
-        })
-      );
-      i++;
-      continue;
-    }
-
-    if (trimmed.startsWith("_") && trimmed.endsWith("_")) {
-      children.push(
-        new Paragraph({
-          children: [new TextRun({ text: trimmed.slice(1, -1), italics: true })],
-        })
-      );
-      i++;
-      continue;
-    }
-
-    children.push(new Paragraph({ children: parseInlineRuns(trimmed) }));
-    i++;
-  }
-
-  return new Document({
-    sections: [{ properties: {}, children }],
-  });
+function toUint8Array(result: ArrayBuffer | Blob | Buffer | Uint8Array): Promise<Uint8Array> {
+  if (result instanceof Uint8Array) return Promise.resolve(result);
+  if (Buffer.isBuffer(result)) return Promise.resolve(new Uint8Array(result));
+  if (result instanceof ArrayBuffer) return Promise.resolve(new Uint8Array(result));
+  return (result as Blob).arrayBuffer().then((buf) => new Uint8Array(buf));
 }
 
 export async function generateDocxReport(
   report: AuditReport,
   variant: ReportExportVariant = "full"
 ): Promise<Uint8Array> {
-  const markdown = generateMarkdownReport(report, variant);
-  const doc = markdownToDocument(markdown);
-  const buffer = await Packer.toBuffer(doc);
-  return new Uint8Array(buffer);
+  const allPages = report.pageResults;
+  const data = prepareReportForExport(report, variant);
+  const meta = getBrandedPdfMeta(data, variant);
+  const html = prepareHtmlForDocx(buildBrandedReportHtml(data, variant, allPages));
+
+  const result = await HTMLtoDOCX(
+    html,
+    buildDocxHeaderHtml(meta.headerText),
+    {
+      orientation: "portrait",
+      pageSize: { width: A4_WIDTH, height: A4_HEIGHT },
+      margins: {
+        top: TOP_BOTTOM_MARGIN,
+        bottom: TOP_BOTTOM_MARGIN,
+        left: SIDE_MARGIN,
+        right: SIDE_MARGIN,
+        header: Math.round(8 * MM_TO_TWIP),
+        footer: Math.round(8 * MM_TO_TWIP),
+      },
+      title: `SEO Audit Report — ${meta.client}`,
+      creator: "Metaminds Studio Private Limited",
+      lastModifiedBy: "Metaminds Studio Private Limited",
+      header: true,
+      footer: true,
+      pageNumber: true,
+      skipFirstHeaderFooter: true,
+      font: "Calibri",
+      fontSize: 22,
+      lang: "en-US",
+      table: {
+        borderOptions: {
+          size: 1,
+          stroke: "single",
+          color: "D4C9E0",
+        },
+      },
+      heading: {
+        heading1: { font: "Calibri", fontSize: 36, bold: true },
+        heading2: { font: "Calibri", fontSize: 28, bold: true },
+        heading3: { font: "Calibri", fontSize: 24, bold: true },
+      },
+    },
+    buildDocxFooterHtml()
+  );
+
+  const raw = await toUint8Array(result);
+  return patchDocxPageBackground(raw);
 }

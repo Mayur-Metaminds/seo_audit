@@ -2,12 +2,21 @@ import type { ReportAssetKey } from "@/lib/audit/pdf/assets";
 
 export function buildReportPdfStyles(
   assets: Record<ReportAssetKey, string>,
-  opts: { cover?: boolean } = {}
+  opts: { cover?: boolean; docx?: boolean } = {}
 ): string {
   const isCover = opts.cover === true;
+  const isDocx = opts.docx === true;
   /* Body pages inset content via @page padding. Cover must stay exactly one page. */
-  const pagePadding = isCover ? "" : "padding-top: 20mm; padding-bottom: 20mm;";
-  const pageMargin = isCover ? "0" : "0mm 15mm";
+  const pagePadding = isCover || isDocx ? "" : "padding-top: 20mm; padding-bottom: 20mm;";
+  const pageMargin = isCover || isDocx ? "0" : "0mm 15mm";
+  const pageBlock = isDocx
+    ? ""
+    : `@page {
+  size: A4;
+  margin: ${pageMargin};
+  ${pagePadding}
+  background: url("${assets.pageA}") top center / 210mm 297mm no-repeat;
+}`;
 
   return `
 @import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Nunito:wght@400;500;600;700&display=swap");
@@ -37,12 +46,7 @@ html, body {
   background: none !important;
 }
 
-@page {
-  size: A4;
-  margin: ${pageMargin};
-  ${pagePadding}
-  background: url("${assets.pageA}") top center / 210mm 297mm no-repeat;
-}
+${pageBlock}
 
 html {
   -webkit-print-color-adjust: exact;
@@ -530,6 +534,67 @@ tfoot tr td {
   background: rgba(46, 13, 84, 0.06) !important;
   font-weight: 700;
 }
+${isDocx ? `
+/* Word / DOCX — same branded layout as PDF */
+body.docx-body {
+  font-family: "Nunito", Calibri, sans-serif;
+  color: #1f2430;
+  background-color: #ebe4f3;
+}
+.docx-cover {
+  page-break-after: always;
+  background-color: #ebe4f3;
+  background-image: url("${assets.pageA}");
+  background-repeat: no-repeat;
+  background-position: top center;
+  background-size: cover;
+  min-height: 26cm;
+  padding: 14mm 18mm 16mm;
+  text-align: center;
+}
+.docx-body-main {
+  background-color: #ebe4f3;
+  background-image: url("${assets.pageA}");
+  background-repeat: no-repeat;
+  background-position: top center;
+  background-size: cover;
+  padding: 0 3mm;
+}
+thead th {
+  background-color: #2e0d54;
+  color: #ffffff;
+}
+.exec-panel {
+  background-color: #ffffff;
+  border: 1.5px solid rgba(46, 13, 84, 0.14);
+}
+.exec-stat {
+  background-color: #f3eef8;
+  border: 1.5px solid rgba(46, 13, 84, 0.14);
+}
+.table-panel, .finding-card, .metrics-table {
+  background-color: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid rgba(46, 13, 84, 0.14);
+}
+.finding-card.fail { border-color: rgba(217, 48, 37, 0.35); }
+.finding-card.warn { border-color: rgba(230, 160, 23, 0.4); }
+.finding-card.pass { border-color: rgba(15, 157, 88, 0.35); }
+.badge.fail { background-color: #fde8e6; color: #d93025; }
+.badge.warn { background-color: #fff4df; color: #9a6700; }
+.badge.pass { background-color: #e6f4ea; color: #0f9d58; }
+.badge.critical { background-color: #d93025; color: #ffffff; }
+.badge.high { background-color: #5b2d8b; color: #ffffff; }
+.badge.medium { background-color: #7b6b93; color: #ffffff; }
+.badge.low { background-color: #a89bb8; color: #ffffff; }
+.exec-grade-pill.elite { background-color: #0f9d58; color: #ffffff; }
+.exec-grade-pill.good { background-color: #1d9bf0; color: #ffffff; }
+.exec-grade-pill.needs-work { background-color: #e6a017; color: #3d2e00; }
+.exec-grade-pill.critical { background-color: #d93025; color: #ffffff; }
+.status-pill.critical { background-color: #fde8e6; color: #d93025; }
+.status-pill.good { background-color: #e6f4ea; color: #0f9d58; }
+.status-pill.warn { background-color: #fff4df; color: #9a6700; }
+.section-start { page-break-before: always; }
+` : ""}
 `;
 }
 
