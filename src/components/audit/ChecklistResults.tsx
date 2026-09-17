@@ -17,17 +17,34 @@ function statusLabel(status: string): string {
   return status;
 }
 
-function CheckItemRow({ check, onOpenModal }: { check: CheckResult; onOpenModal: (c: CheckResult) => void }) {
+function CheckItemRow({
+  check,
+  onOpenModal,
+  viewMode = "private",
+  isUnlocked = true,
+}: {
+  check: CheckResult;
+  onOpenModal: (c: CheckResult) => void;
+  viewMode?: "public" | "private";
+  isUnlocked?: boolean;
+}) {
   const cp = FRAMEWORK_CHECKPOINTS.find((f) => f.id === check.checkpointId);
   const [copied, setCopied] = useState(false);
   const [showSolution, setShowSolution] = useState(false);
+  const isPublic = viewMode === "public";
 
-  const location = check.codeLocation || cp?.codeLocation;
-  const suggestion = check.suggestion || cp?.suggestion || check.recommendation;
+  const location = check.codeLocation || (!isPublic ? cp?.codeLocation : undefined);
+  const suggestion =
+    isPublic && !isUnlocked
+      ? undefined
+      : check.suggestion || (!isPublic ? cp?.suggestion : undefined) || check.recommendation;
   const firstOcc = check.occurrences?.[0];
   const solutionCode =
-    formatCodeSnippet(firstOcc?.solutionCode || check.solutionCode || cp?.solutionCode || "") || undefined;
-  const displaySolution = solutionCode?.trim() ? solutionCode : undefined;
+    formatCodeSnippet(
+      firstOcc?.solutionCode || check.solutionCode || (!isPublic ? cp?.solutionCode : undefined) || ""
+    ) || undefined;
+  const displaySolution =
+    !isPublic || isUnlocked ? (solutionCode?.trim() ? solutionCode : undefined) : undefined;
 
   const handleCopy = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -92,7 +109,7 @@ function CheckItemRow({ check, onOpenModal }: { check: CheckResult; onOpenModal:
             </div>
           )}
 
-          {check.evidence && check.evidence.length > 0 && (
+          {!isPublic && check.evidence && check.evidence.length > 0 && (
             <div className="text-xs font-mono text-muted bg-background/60 rounded p-2 max-h-32 overflow-y-auto border border-card-border">
               <p className="text-[10px] text-muted uppercase font-sans tracking-wider mb-1 font-semibold">
                 Evidence
@@ -172,7 +189,17 @@ function CheckItemRow({ check, onOpenModal }: { check: CheckResult; onOpenModal:
   );
 }
 
-export function ChecklistResults({ categories }: { categories: CategoryScore[] }) {
+export function ChecklistResults({
+  categories,
+  viewMode = "private",
+  unlockedIds,
+  onRequestSolution,
+}: {
+  categories: CategoryScore[];
+  viewMode?: "public" | "private";
+  unlockedIds?: number[];
+  onRequestSolution?: (check: CheckResult) => void;
+}) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [selectedCheck, setSelectedCheck] = useState<CheckResult | null>(null);
 
@@ -241,7 +268,15 @@ export function ChecklistResults({ categories }: { categories: CategoryScore[] }
                 {isOpen && (
                   <div className="border-t border-card-border divide-y divide-card-border">
                     {cat.checks.map((check) => (
-                      <CheckItemRow key={check.checkpointId} check={check} onOpenModal={setSelectedCheck} />
+                      <CheckItemRow
+                        key={check.checkpointId}
+                        check={check}
+                        onOpenModal={onRequestSolution || setSelectedCheck}
+                        viewMode={viewMode}
+                        isUnlocked={
+                          viewMode !== "public" || (unlockedIds || []).includes(check.checkpointId)
+                        }
+                      />
                     ))}
                   </div>
                 )}
@@ -251,11 +286,13 @@ export function ChecklistResults({ categories }: { categories: CategoryScore[] }
         </div>
       </section>
 
-      <SolutionModal
-        check={selectedCheck || undefined}
-        isOpen={!!selectedCheck}
-        onClose={() => setSelectedCheck(null)}
-      />
+      {!onRequestSolution && (
+        <SolutionModal
+          check={selectedCheck || undefined}
+          isOpen={!!selectedCheck}
+          onClose={() => setSelectedCheck(null)}
+        />
+      )}
     </>
   );
 }

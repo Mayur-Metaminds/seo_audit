@@ -90,9 +90,10 @@ function pickPsiUrls(pages: CrawledPage[], seedUrl: string, limit: number): stri
 export async function runAudit(
   url: string,
   config: AuditConfig,
-  onProgress?: ProgressCallback
+  onProgress?: ProgressCallback,
+  auditId?: string
 ): Promise<AuditReport> {
-  const id = generateId();
+  const id = auditId ?? generateId();
   const origin = new URL(url).origin;
   let lastPercent = 0;
   const unlimited = isUnlimitedPages(config.maxPages);

@@ -34,6 +34,10 @@ interface SolutionModalProps {
   isOpen: boolean;
   onClose: () => void;
   pageUrl?: string;
+  /** Public teaser: hide problematic code / evidence. */
+  hideIssues?: boolean;
+  /** Public teaser: do not fall back to catalog issue/solution templates. */
+  allowCatalogFallback?: boolean;
 }
 
 function resolveOccurrence(check: CheckResult | undefined, urlIndex: number, pageUrl?: string): CheckOccurrence | null {
@@ -82,7 +86,15 @@ const CONFIDENCE_LABEL: Record<string, string> = {
   low: "Heuristic estimate — confirm with lab tools",
 };
 
-export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }: SolutionModalProps) {
+export function SolutionModal({
+  check,
+  checkpointId,
+  isOpen,
+  onClose,
+  pageUrl,
+  hideIssues = false,
+  allowCatalogFallback = true,
+}: SolutionModalProps) {
   const [urlIndex, setUrlIndex] = useState(0);
 
   const id = check?.checkpointId || checkpointId;
@@ -124,14 +136,17 @@ export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }:
     activeUrl && activeUrl !== "site-wide" ? activeUrl.replace(/^https?:\/\/[^/]+/, "") || "/" : "";
 
   const location =
-    occurrence?.codeLocation || check?.codeLocation || cp?.codeLocation || "Source HTML / Component template";
+    occurrence?.codeLocation ||
+    check?.codeLocation ||
+    (allowCatalogFallback ? cp?.codeLocation : undefined) ||
+    "Source HTML / Component template";
   const suggestion =
     occurrence?.suggestion ||
     occurrence?.recommendation ||
     check?.suggestion ||
-    cp?.suggestion ||
+    (allowCatalogFallback ? cp?.suggestion : undefined) ||
     check?.recommendation ||
-    cp?.description;
+    (allowCatalogFallback ? cp?.description : undefined);
 
   const whyItMatters = occurrence?.whyItMatters || check?.whyItMatters || explainer?.whyItMatters;
   const rankingEffect = occurrence?.rankingEffect || check?.rankingEffect || explainer?.rankingEffect;
@@ -143,9 +158,14 @@ export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }:
     check?.isGenuineSeoIssue ??
     (check?.status === "fail" || check?.status === "warn");
 
+  const catalogIssue = allowCatalogFallback ? cp?.issueCode : undefined;
+  const catalogSolution = allowCatalogFallback ? cp?.solutionCode : undefined;
   const baseIssueCode =
-    occurrence?.issueCode || check?.issueCode || cp?.issueCode || "<!-- Issue present: element missing or invalid -->";
-  const baseSolutionCode = occurrence?.solutionCode || check?.solutionCode || cp?.solutionCode;
+    occurrence?.issueCode ||
+    check?.issueCode ||
+    catalogIssue ||
+    (hideIssues ? "" : "<!-- Issue present: element missing or invalid -->");
+  const baseSolutionCode = occurrence?.solutionCode || check?.solutionCode || catalogSolution;
 
   // #4 Canonical: rebuild sample codes from the active URL, but never invent a
   // "missing" problem when this occurrence already passed or has a different message.
@@ -159,11 +179,14 @@ export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }:
       : null;
   // For missing: full rebuild. For warn (relative/wrong): only replace polluted solution snippets.
   const useCanonicalSolution =
+    allowCatalogFallback &&
     !!canonicalRebuild &&
     (isCanonicalMissingFinding ||
       !baseSolutionCode ||
       /preload|\/_next\/|webpack/i.test(baseSolutionCode || ""));
   const useCanonicalIssue =
+    allowCatalogFallback &&
+    !hideIssues &&
     !!canonicalRebuild &&
     isCanonicalMissingFinding &&
     (!baseIssueCode || /preload|\/_next\/|webpack|<style/i.test(baseIssueCode));
@@ -276,7 +299,13 @@ export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }:
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div
+          className={cn(
+            "flex-1 min-h-0 overflow-y-auto overscroll-contain p-6 grid grid-cols-1 gap-6",
+            hideIssues ? "lg:grid-cols-1 max-w-3xl mx-auto w-full" : "lg:grid-cols-2"
+          )}
+        >
+          {!hideIssues && (
           <div className="space-y-4 flex flex-col">
             {/* Verdict: genuine SEO impact */}
             <div
@@ -406,6 +435,7 @@ export function SolutionModal({ check, checkpointId, isOpen, onClose, pageUrl }:
               />
             </div>
           </div>
+          )}
 
           <div className="space-y-4 flex flex-col">
             {suggestion && (

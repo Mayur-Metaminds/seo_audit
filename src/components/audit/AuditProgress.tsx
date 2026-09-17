@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { AuditProgressEvent } from "@/types/progress.types";
-import { Loader2, Search, Shield, Zap, FileCheck2, MonitorPlay, Gauge, SpellCheck } from "lucide-react";
+import { Loader2, Search, Shield, Zap, FileCheck2, MonitorPlay, Gauge, SpellCheck, Copy, Check, Link2 } from "lucide-react";
 
 const PHASE_META: Record<string, { label: string; icon: typeof Search }> = {
   initializing: { label: "Initializing", icon: Loader2 },
@@ -20,15 +20,23 @@ const PHASE_META: Record<string, { label: string; icon: typeof Search }> = {
 interface AuditProgressProps {
   url: string;
   progress: AuditProgressEvent | null;
+  jobId?: string;
 }
 
-export function AuditProgress({ url, progress }: AuditProgressProps) {
+export function AuditProgress({ url, progress, jobId }: AuditProgressProps) {
   const [elapsed, setElapsed] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [resumeUrl, setResumeUrl] = useState("");
 
   useEffect(() => {
     const clock = setInterval(() => setElapsed((s) => s + 1), 1000);
     return () => clearInterval(clock);
   }, []);
+
+  useEffect(() => {
+    if (!jobId || typeof window === "undefined") return;
+    setResumeUrl(`${window.location.origin}/audit/run/${jobId}`);
+  }, [jobId]);
 
   const phase = progress?.phase || "initializing";
   const meta = PHASE_META[phase] || PHASE_META.initializing;
@@ -52,6 +60,17 @@ export function AuditProgress({ url, progress }: AuditProgressProps) {
   const seconds = elapsed % 60;
   const timeLabel = minutes > 0 ? `${minutes}m ${seconds.toString().padStart(2, "0")}s` : `${seconds}s`;
 
+  async function copyResumeLink() {
+    if (!resumeUrl) return;
+    try {
+      await navigator.clipboard.writeText(resumeUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-12 text-center">
       <div className="flex flex-col items-center">
@@ -65,6 +84,32 @@ export function AuditProgress({ url, progress }: AuditProgressProps) {
           {message}
         </p>
       </div>
+
+      {resumeUrl && (
+        <div className="mb-6 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3 text-left space-y-2">
+          <p className="text-sm font-medium text-foreground flex items-center gap-2">
+            <Link2 className="h-4 w-4 text-accent shrink-0" />
+            You can close this tab
+          </p>
+          <p className="text-xs text-muted leading-relaxed">
+            The audit keeps running on the server. Bookmark or copy this link and come back anytime to see progress
+            or open the finished report.
+          </p>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <a href={resumeUrl} className="text-xs font-mono text-accent hover:underline break-all">
+              {resumeUrl}
+            </a>
+            <button
+              type="button"
+              onClick={copyResumeLink}
+              className="inline-flex items-center gap-1.5 self-start text-xs px-2 py-1 rounded-md border border-card-border hover:bg-card-border/30"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy link"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mb-6 h-[4.75rem] rounded-xl border border-card-border bg-card px-4 py-3 text-left">
         <p className="h-4 text-xs leading-4 text-muted">Currently scanning</p>
@@ -91,7 +136,7 @@ export function AuditProgress({ url, progress }: AuditProgressProps) {
 
       <p className="mb-10 flex h-5 items-center justify-center gap-2 text-sm leading-5 text-muted">
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-        <span className="tabular-nums">Keep this tab open · {timeLabel} elapsed</span>
+        <span className="tabular-nums">{timeLabel} elapsed · updates every few seconds</span>
       </p>
 
       <div className="grid grid-cols-2 gap-3 text-left sm:grid-cols-4">

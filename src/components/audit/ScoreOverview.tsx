@@ -14,7 +14,13 @@ const gradeConfig = {
   critical: { label: "Critical", color: "text-danger", bg: "bg-danger/10 border-danger/30" },
 };
 
-export function ScoreOverview({ report }: { report: AuditReport }) {
+export function ScoreOverview({
+  report,
+  onRequestSolution,
+}: {
+  report: AuditReport;
+  onRequestSolution?: (check: CheckResult) => void;
+}) {
   // Number + tag always from the same 0–100 %
   const percentage =
     typeof report.scorePercentage === "number"
@@ -39,6 +45,10 @@ export function ScoreOverview({ report }: { report: AuditReport }) {
     const checkpointId = match ? parseInt(match[1], 10) : undefined;
     const foundCheck = checkpointId ? allChecks.find((c) => c.checkpointId === checkpointId) : undefined;
 
+    if (onRequestSolution) {
+      if (foundCheck) onRequestSolution(foundCheck);
+      return;
+    }
     setSelectedIssue({ check: foundCheck, checkpointId });
   };
 
@@ -205,13 +215,15 @@ export function ScoreOverview({ report }: { report: AuditReport }) {
         )}
       </div>
 
-      <SolutionModal
-        check={selectedIssue?.check}
-        checkpointId={selectedIssue?.checkpointId}
-        isOpen={!!selectedIssue}
-        onClose={() => setSelectedIssue(null)}
-        pageUrl={report.url}
-      />
+      {!onRequestSolution && (
+        <SolutionModal
+          check={selectedIssue?.check}
+          checkpointId={selectedIssue?.checkpointId}
+          isOpen={!!selectedIssue}
+          onClose={() => setSelectedIssue(null)}
+          pageUrl={report.url}
+        />
+      )}
     </>
   );
 }
