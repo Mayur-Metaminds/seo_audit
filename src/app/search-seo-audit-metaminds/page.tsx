@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AuditForm, type AuditMode } from "@/components/audit/AuditForm";
+import { AuditForm, type AuditStartOptions } from "@/components/audit/AuditForm";
 import { WhatsAppButton } from "@/components/audit/WhatsAppButton";
 import { FRAMEWORK_CHECKPOINTS, CATEGORY_LABELS, TOTAL_CHECKPOINTS, getTotalMaxScore } from "@/data/framework";
 import { Search, FileText, BarChart3, Shield, Zap } from "lucide-react";
@@ -42,14 +42,20 @@ export default function SearchSeoAuditPage() {
   const [error, setError] = useState("");
   const categories = Object.entries(CATEGORY_LABELS);
 
-  async function handleStart(url: string, mode: AuditMode) {
+  async function handleStart(url: string, options: AuditStartOptions) {
     setError("");
 
     try {
       const res = await fetch("/api/audit/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, mode }),
+        body: JSON.stringify({
+          url,
+          mode: options.mode,
+          maxPages: options.maxPages,
+          useLighthouse: options.useLighthouse,
+          useGrammar: options.useGrammar,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {

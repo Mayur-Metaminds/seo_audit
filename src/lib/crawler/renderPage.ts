@@ -20,7 +20,16 @@ export function getRenderMaxPages(): number {
 
 export function getRenderConcurrency(): number {
   // Chromium contexts are heavy — keep default modest
-  return readPositiveInt(process.env.RENDER_CONCURRENCY, 4, 12);
+  return readPositiveInt(process.env.RENDER_CONCURRENCY, 6, 12);
+}
+
+/** Extra settle after SPA mount (ms). Lower = faster; raise for stubborn CSR nav. */
+export function getRenderSettleMs(): number {
+  const raw = process.env.RENDER_SETTLE_MS?.trim();
+  if (!raw) return 400;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 400;
+  return Math.min(5000, Math.floor(n));
 }
 
 let browserPromise: Promise<import("playwright").Browser | null> | null = null;
@@ -137,7 +146,10 @@ export async function renderPageHtml(url: string, timeoutMs = 25000): Promise<Re
       .catch(() => undefined);
 
     // Extra settle time — some SPAs mount nav after first paint / text
-    await new Promise((r) => setTimeout(r, 1500));
+    const settleMs = getRenderSettleMs();
+    if (settleMs > 0) {
+      await new Promise((r) => setTimeout(r, settleMs));
+    }
 
     // Auto-dismiss common cookie consent banners so content checks aren't blocked
     await page

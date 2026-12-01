@@ -27,7 +27,12 @@ export type CrawlProgressCallback = (
   url: string
 ) => void;
 
-const CRAWL_CONCURRENCY = 5;
+const CRAWL_CONCURRENCY = (() => {
+  const raw = process.env.CRAWL_CONCURRENCY?.trim();
+  const n = raw ? Number(raw) : 8;
+  if (!Number.isFinite(n) || n < 1) return 8;
+  return Math.min(20, Math.floor(n));
+})();
 /** If raw HTML yields fewer than this many new indexable links, try headless discovery (CSR/SPA). */
 const RAW_LINK_DISCOVERY_THRESHOLD = 2;
 
@@ -685,30 +690,29 @@ export async function checkSensitiveFiles(
   origin: string
 ): Promise<{ path: string; exposed: boolean; statusCode: number }[]> {
   const sensitivePaths = ["/.env", "/.git/config", "/wp-config.php", "/phpinfo.php", "/.env.local"];
-  const results = [];
 
-  for (const path of sensitivePaths) {
-    try {
-      const page = await fetchWithRedirects(`${origin}${path}`);
-      const body = page.html || "";
-      const signatures = SENSITIVE_SIGNATURES[path] || [];
-      const looksSensitive =
-        page.statusCode === 200 &&
-        body.length > 0 &&
-        !page.contentType.includes("text/html") &&
-        signatures.some((rx) => rx.test(body));
+  return Promise.all(
+    sensitivePaths.map(async (path) => {
+      try {
+        const page = await fetchWithRedirects(`${origin}${path}`);
+        const body = page.html || "";
+        const signatures = SENSITIVE_SIGNATURES[path] || [];
+        const looksSensitive =
+          page.statusCode === 200 &&
+          body.length > 0 &&
+          !page.contentType.includes("text/html") &&
+          signatures.some((rx) => rx.test(body));
 
-      results.push({
-        path,
-        exposed: looksSensitive,
-        statusCode: page.statusCode,
-      });
-    } catch {
-      results.push({ path, exposed: false, statusCode: 0 });
-    }
-  }
-
-  return results;
+        return {
+          path,
+          exposed: looksSensitive,
+          statusCode: page.statusCode,
+        };
+      } catch {
+        return { path, exposed: false, statusCode: 0 };
+      }
+    })
+  );
 }
 
 export async function check404Page(

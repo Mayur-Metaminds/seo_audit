@@ -1,13 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { Globe, ArrowRight, Code2, Sparkles, CheckCircle2 } from "lucide-react";
+import { Globe, ArrowRight, Code2, Sparkles, CheckCircle2, Zap } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
 
 export type AuditMode = "sitemap" | "webflow";
 
+export type AuditSpeed = "full" | "fast";
+
+export interface AuditStartOptions {
+  mode: AuditMode;
+  speed: AuditSpeed;
+  /** Cap pages in fast mode; 0 = unlimited in full mode. */
+  maxPages?: number;
+  useLighthouse?: boolean;
+  useGrammar?: boolean;
+}
+
 interface AuditFormProps {
-  onSubmit: (url: string, mode: AuditMode) => void;
+  onSubmit: (url: string, options: AuditStartOptions) => void;
   error?: string;
   disabled?: boolean;
 }
@@ -15,12 +26,28 @@ interface AuditFormProps {
 export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<AuditMode>("sitemap");
+  const [speed, setSpeed] = useState<AuditSpeed>("fast");
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = url.trim();
     if (!trimmed || disabled) return;
-    onSubmit(trimmed, mode);
+    if (speed === "fast") {
+      onSubmit(trimmed, {
+        mode,
+        speed,
+        maxPages: 80,
+        useLighthouse: false,
+        useGrammar: false,
+      });
+      return;
+    }
+    onSubmit(trimmed, {
+      mode,
+      speed,
+      useLighthouse: true,
+      useGrammar: true,
+    });
   }
 
   return (
@@ -30,7 +57,6 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
           Select Audit Mode
         </label>
 
-        {/* Mode Selector */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
           <button
             type="button"
@@ -52,7 +78,8 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
                 {mode === "sitemap" && <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />}
               </div>
               <p className="text-xs text-muted leading-relaxed">
-                Strict XML sitemap discovery when available. If sitemap is missing, automatically follows internal links to audit all reachable pages.
+                Strict XML sitemap discovery when available. If sitemap is missing, automatically follows
+                internal links to audit all reachable pages.
               </p>
             </div>
             <div className="mt-3 flex items-center gap-1.5 text-[10px] font-medium text-accent">
@@ -91,7 +118,51 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
           </button>
         </div>
 
-        {/* URL Input */}
+        <label className="block text-xs font-semibold uppercase tracking-wider text-muted mb-3">
+          Speed
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+          <button
+            type="button"
+            onClick={() => setSpeed("fast")}
+            disabled={disabled}
+            className={cn(
+              "rounded-xl border p-3 text-left transition-all cursor-pointer",
+              speed === "fast"
+                ? "border-accent bg-accent/10 ring-1 ring-accent/40"
+                : "border-card-border bg-background/40 hover:bg-background/80"
+            )}
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Zap className="h-4 w-4 text-accent" />
+              Fast
+              {speed === "fast" && <CheckCircle2 className="h-4 w-4 text-accent ml-auto" />}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Up to 80 pages · skips Lighthouse & grammar · usually much quicker
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setSpeed("full")}
+            disabled={disabled}
+            className={cn(
+              "rounded-xl border p-3 text-left transition-all cursor-pointer",
+              speed === "full"
+                ? "border-accent bg-accent/10 ring-1 ring-accent/40"
+                : "border-card-border bg-background/40 hover:bg-background/80"
+            )}
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              Full depth
+              {speed === "full" && <CheckCircle2 className="h-4 w-4 text-accent ml-auto" />}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Unlimited pages · Lighthouse + grammar when available · slowest, most complete
+            </p>
+          </button>
+        </div>
+
         <label htmlFor="url" className="block text-xs font-semibold uppercase tracking-wider text-muted mb-2">
           Website URL to audit
         </label>
@@ -124,16 +195,20 @@ export function AuditForm({ onSubmit, error, disabled }: AuditFormProps) {
           </button>
         </div>
 
-        {/* Helper Note */}
         <p className="mt-2.5 text-xs text-muted">
-          {mode === "sitemap"
-            ? "⚡ Uses sitemap.xml when present; if missing, follows internal links to audit all reachable pages. Includes full AEO/GEO content-structure checks."
-            : "🔍 Discovers and checks all reachable pages by following internal links across your site."}
+          {speed === "fast"
+            ? "⚡ Fast mode skips remote PageSpeed and grammar tips to finish sooner."
+            : mode === "sitemap"
+              ? "⚡ Uses sitemap.xml when present; if missing, follows internal links. Includes AEO/GEO checks."
+              : "🔍 Discovers and checks all reachable pages by following internal links."}
         </p>
 
         {url.toLowerCase().includes("webflow.io") && mode === "sitemap" && (
           <div className="mt-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 rounded-xl border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
-            <span>💡 Webflow staging (`.webflow.io`) usually has no sitemap — Sitemap mode will auto-fallback to link crawling. Webflow mode also works.</span>
+            <span>
+              💡 Webflow staging (`.webflow.io`) usually has no sitemap — Sitemap mode will auto-fallback to
+              link crawling. Webflow mode also works.
+            </span>
             <button
               type="button"
               onClick={() => setMode("webflow")}
